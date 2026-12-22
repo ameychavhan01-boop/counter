@@ -287,7 +287,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline.';
+$('sync').textContent='Saved on this device only. Works offline. Version 3';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
