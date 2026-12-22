@@ -1,5 +1,5 @@
 // Offline support: serve from the saved copy first, refresh it in the background.
-const CACHE = 'jsr-v1';
+const CACHE = 'jsr-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
