@@ -21,6 +21,12 @@ body{font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-seri
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:2px solid #888;outline-offset:2px}
 #home{position:fixed;inset:0;display:grid;place-items:center}
+#pad{position:absolute;display:none;pointer-events:none}
+body.write #home{touch-action:none}
+body.write #pad{display:block}
+body.write #num{position:absolute;top:max(18px,calc(env(safe-area-inset-top) + 8px));left:0;right:0;text-align:center;color:#bbb}
+body.write #auto{display:none}
+.tog+.size{margin-top:12px}
 #num span{display:inline-block}
 #num{font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap;line-height:1}
 .ic{position:fixed;width:52px;height:52px;display:grid;place-items:center;color:#4a4a4a;border-radius:50%}
@@ -64,7 +70,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 </style>
 </head>
 <body>
-<div id="home"><div id="num">3,93,268</div></div>
+<div id="home"><canvas id="pad" aria-hidden="true"></canvas><div id="num">3,93,268</div></div>
 <button class="ic" id="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
 <button class="ic" id="auto" type="button" aria-label="Start auto count"><svg viewBox="0 0 24 24" id="autoic"><path d="M8 5v14l11-7z"/></svg></button>
 
@@ -75,6 +81,11 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
    <div class="stat"><span>Today</span><b id="sToday">0</b></div>
    <div class="stat"><span>Lifetime</span><b id="sLife">0</b></div>
   </div>
+
+  <h2>Writing mode</h2>
+  <div class="tog"><span>Write राम with your finger to count</span><button class="sw" id="wr" role="switch" aria-checked="false" aria-label="Writing mode"></button></div>
+  <div class="size"><span>Name size</span><input id="nameR" type="range" min="30" max="100" step="5" value="70" aria-label="Name size" style="flex:1;height:44px;accent-color:#ff7a00"><span id="nameP" style="min-width:3em;text-align:right">70%</span></div>
+  <p class="note">Each completed name adds 1. Tapping and auto count are off in this mode.</p>
 
   <h2>Counts added by one tap</h2>
   <div class="seg" id="steps"></div>
@@ -153,14 +164,15 @@ function render(){
   while(sp.length<t.length){const e=document.createElement('span');num.prepend(e);sp.unshift(e)}
   while(sp.length>t.length)sp.shift().remove();
   sp.forEach((e,i)=>{if(e._ch!==t[i])swap(e,t[i],soft)});
-  num.style.fontSize=fitSize(t.length,innerWidth)+'px';
+  num.style.fontSize=(S.cfg.write?26:fitSize(t.length,innerWidth))+'px';
   if(setOpen)renderSet();
 }
-addEventListener('resize',render);
+addEventListener('resize',()=>{render();layoutPad()});
 
 function tap(e){
   if(setOpen||e.target.closest('button'))return;
   if(e.cancelable)e.preventDefault();
+  if(S.cfg.write){penDown(e);return}
   if(S.auto.on){stopAuto();return}
   addCount(dayKey(Date.now()),tapStep());
   changed();
@@ -210,6 +222,101 @@ document.addEventListener('visibilitychange',()=>{
 });
 addEventListener('pagehide',()=>{catchUp();flushNow()});
 
+// ---------- writing mode: trace the outline, it fills with orange, a full name counts one ----------
+// letter shape: Mukta SemiBold (SIL Open Font License)
+const SHAPE=new Path2D('M337 -41 241 17 55 -263Q38 -287 32 -303Q25 -319 25 -333Q25 -357 44 -371Q64 -385 95 -385L114 -361Q135 -333 165 -333Q198 -333 220 -358Q242 -382 242 -430Q242 -472 229 -502Q216 -533 202 -552H-10V-636H427V-552H311Q324 -535 338 -502Q352 -468 352 -421Q352 -379 338 -346Q324 -314 302 -292Q279 -270 250 -258Q220 -247 190 -247H180ZM492 -552H407V-636H685V-552H600V0H492ZM879 -552V-330H1056V-552ZM879 -170Q873 -163 858 -156Q843 -150 820 -150Q797 -150 776 -158Q756 -166 740 -181Q724 -196 714 -217Q705 -238 705 -264Q705 -297 723 -314Q741 -330 764 -330H772V-552H665V-636H1249V-552H1164V0H1056V-245H879Z');
+const BOX={x:-22,y:-648,w:1283,h:677}, BRUSH=70; // in shape units
+const board=$('pad'), pc=board.getContext('2d'), ink=document.createElement('canvas'), ic=ink.getContext('2d');
+let U=1, padX=0, padY=0, segs=[], pen=null, last=null, full=false, alpha=1, fadeT=0, fadeF=0;
+// check points along the middle of the strokes: the name is complete when the finger has passed them
+const PTS=[];
+{
+  const c=document.createElement('canvas').getContext('2d'), I=28;
+  const inside=(x,y)=>c.isPointInPath(SHAPE,x,y);
+  for(let y=BOX.y;y<BOX.y+BOX.h;y+=14)for(let x=BOX.x;x<BOX.x+BOX.w;x+=14)
+    if(inside(x,y)&&inside(x-I,y)&&inside(x+I,y)&&inside(x,y-I)&&inside(x,y+I))PTS.push([x,y]);
+}
+let hit=new Uint8Array(PTS.length), hits=0;
+const nameSize=()=>Math.min(100,Math.max(30,Number(S.cfg.name)||70));
+function layoutPad(){
+  document.body.classList.toggle('write',!!S.cfg.write);
+  if(!S.cfg.write)return;
+  const r=$('home').getBoundingClientRect(), top=76, bot=84, d=Math.min(devicePixelRatio||1,2);
+  const fit=Math.min((r.width-32)/BOX.w,(r.height-top-bot)/BOX.h)*nameSize()/100;
+  const w=BOX.w*fit, h=BOX.h*fit;
+  padX=(r.width-w)/2;padY=top+(r.height-top-bot-h)/2;U=fit;
+  board.style.cssText='left:'+padX+'px;top:'+padY+'px;width:'+w+'px;height:'+h+'px';
+  for(const c of [board,ink]){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+  for(const c of [pc,ic])c.setTransform(fit*d,0,0,fit*d,-BOX.x*fit*d,-BOX.y*fit*d);
+  for(const s of segs)inkLine(s);
+  drawPad();
+}
+function inkLine([a,b,c,d]){
+  ic.globalCompositeOperation='source-over';
+  ic.strokeStyle='#ff7a00';ic.lineWidth=BRUSH*2;ic.lineCap='round';
+  ic.beginPath();ic.moveTo(a,b);ic.lineTo(c,d+.01);ic.stroke();
+}
+function drawPad(){
+  const px=1/U;
+  pc.globalCompositeOperation='source-over';pc.globalAlpha=1;
+  pc.clearRect(BOX.x-9,BOX.y-9,BOX.w+18,BOX.h+18);
+  // thin light outline: stroke, then cut out the inside so no inner joins show
+  pc.strokeStyle='rgba(255,255,255,.6)';pc.lineWidth=3*px;pc.lineJoin='round';pc.stroke(SHAPE);
+  pc.globalCompositeOperation='destination-out';pc.fillStyle='#000';pc.fill(SHAPE);
+  pc.globalCompositeOperation='source-over';pc.globalAlpha=alpha;
+  if(full){pc.fillStyle='#ff7a00';pc.fill(SHAPE)}
+  else if(segs.length){
+    pc.save();pc.clip(SHAPE);pc.setTransform(1,0,0,1,0,0);pc.drawImage(ink,0,0);pc.restore();
+  }
+  pc.globalAlpha=1;
+}
+function clearPad(){
+  clearTimeout(fadeT);cancelAnimationFrame(fadeF);
+  segs=[];hit.fill(0);hits=0;full=false;alpha=1;last=null;
+  ic.clearRect(BOX.x-9,BOX.y-9,BOX.w+18,BOX.h+18);
+  if(S.cfg.write)drawPad();
+}
+function lineTo(e){
+  const r=$('home').getBoundingClientRect();
+  const x=(e.clientX-r.left-padX)/U+BOX.x, y=(e.clientY-r.top-padY)/U+BOX.y;
+  const [a,b]=last||[x,y], dx=x-a, dy=y-b, L=dx*dx+dy*dy, s=[a,b,x,y];
+  last=[x,y];segs.push(s);inkLine(s);
+  for(let i=0;i<PTS.length;i++){
+    if(hit[i])continue;
+    const [p,q]=PTS[i], t=L?Math.max(0,Math.min(1,((p-a)*dx+(q-b)*dy)/L)):0;
+    if((p-a-t*dx)**2+(q-b-t*dy)**2<=BRUSH*BRUSH){hit[i]=1;hits++}
+  }
+}
+function penDown(e){
+  if(pen!==null&&e.pointerType!=='pen')return; // one finger at a time; a pencil wins over a resting palm
+  if(full)clearPad();
+  pen=e.pointerId;last=null;
+  try{$('home').setPointerCapture(pen)}catch(x){}
+  lineTo(e);drawPad();
+}
+$('home').addEventListener('pointermove',e=>{
+  if(e.pointerId!==pen||full)return;
+  const l=e.getCoalescedEvents?e.getCoalescedEvents():[];
+  for(const x of l.length?l:[e])lineTo(x);
+  if(hits>=PTS.length)nameDone();else drawPad();
+});
+function penUp(e){
+  if(e.pointerId!==pen)return;
+  pen=null;last=null;
+  if(!full&&hits>=PTS.length*.94)nameDone();
+}
+$('home').addEventListener('pointerup',penUp);
+$('home').addEventListener('pointercancel',penUp);
+function nameDone(){
+  full=true;alpha=1;drawPad();
+  addCount(dayKey(Date.now()),1);changed();
+  fadeT=setTimeout(()=>{
+    const t0=performance.now();
+    const f=now=>{alpha=Math.max(0,1-(now-t0)/250);if(alpha>0){drawPad();fadeF=requestAnimationFrame(f)}else clearPad()};
+    fadeF=requestAnimationFrame(f);
+  },350);
+}
+
 // ---------- settings page ----------
 let setOpen=false;
 $('menu').addEventListener('click',()=>{setOpen=true;$('set').classList.add('open');renderSet()});
@@ -232,6 +339,14 @@ $('stepB').addEventListener('click',()=>{
 });
 $('sizeR').addEventListener('input',e=>{
   S.cfg={...S.cfg,size:Number(e.target.value),t:Date.now()};dirty.add('meta');changed();
+});
+$('wr').addEventListener('click',()=>{
+  if(S.auto.on)stopAuto();
+  S.cfg={...S.cfg,write:!S.cfg.write,t:Date.now()};
+  pen=null;clearPad();changed();layoutPad();
+});
+$('nameR').addEventListener('input',e=>{
+  S.cfg={...S.cfg,name:Number(e.target.value),t:Date.now()};changed();layoutPad();
 });
 $('wake').addEventListener('click',()=>{
   S.cfg={...S.cfg,wake:!S.cfg.wake,t:Date.now()};dirty.add('meta');
@@ -288,6 +403,8 @@ function renderSet(){
   $('stepT').textContent='Now: 1 tap = '+fmt(tapStep())+'. Auto count still adds 1 each time.';
   for(const b of $('speeds').children)b.classList.toggle('sel',Number(b.dataset.s)===S.cfg.iv);
   $('wake').setAttribute('aria-checked',String(!!S.cfg.wake));
+  $('wr').setAttribute('aria-checked',String(!!S.cfg.write));
+  $('nameR').value=nameSize();$('nameP').textContent=nameSize()+'%';
   const pv=$('prev'), t=fmt(life());
   if(document.activeElement!==$('sizeR'))$('sizeR').value=S.cfg.size||64;
   pv.textContent=t;pv.style.fontSize=Math.min(fitSize(t.length,innerWidth),(pv.clientWidth||300)*0.92/(t.length*0.55))+'px';
@@ -304,12 +421,13 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 4';
+$('sync').textContent='Saved on this device only. Works offline. Version 5';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 // ---------- start ----------
 render();
+layoutPad();
 if(S.auto.on){catchUp();runAuto()}
 }
 </script>
