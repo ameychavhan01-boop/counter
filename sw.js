@@ -1,5 +1,5 @@
 // Offline support: use the newest version when online, the saved copy when offline or slow.
-const CACHE = 'jsr-v3';
+const CACHE = 'jsr-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   // 'reload' skips the browser's own cache, so an old copy is never saved as the new one

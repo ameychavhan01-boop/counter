@@ -76,6 +76,11 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
    <div class="stat"><span>Lifetime</span><b id="sLife">0</b></div>
   </div>
 
+  <h2>Counts added by one tap</h2>
+  <div class="seg" id="steps"></div>
+  <div class="row" style="margin-top:10px"><input id="stepN" type="number" inputmode="numeric" min="1" max="10000" placeholder="Any other number" aria-label="Other counts per tap"><button class="btn" id="stepB" type="button">Set</button></div>
+  <p class="note" id="stepT"></p>
+
   <h2>Auto count speed (seconds)</h2>
   <div class="seg" id="speeds"></div>
 
@@ -127,6 +132,8 @@ const today=()=>{const d=dayKey(Date.now());let s=0;for(const r of Object.values
 
 // ---------- home ----------
 const num=$('num');
+const STEPS=[1,2,3,5,10,11,21,108];
+const tapStep=()=>{const n=Math.floor(Number(S.cfg.step));return n>=1&&n<=10000?n:1};
 const fitSize=(len,w)=>Math.max(12,Math.min(S.cfg.size||64,w*0.92/(len*0.55)));
 // each character is its own slot, lined up from the right, so only the digits that change fade
 let first=true;
@@ -155,7 +162,7 @@ function tap(e){
   if(setOpen||e.target.closest('button'))return;
   if(e.cancelable)e.preventDefault();
   if(S.auto.on){stopAuto();return}
-  addCount(dayKey(Date.now()),1);
+  addCount(dayKey(Date.now()),tapStep());
   changed();
 }
 $('home').addEventListener('pointerdown',tap,{passive:false});
@@ -215,6 +222,14 @@ $('speeds').addEventListener('click',e=>{
   if(S.auto.on){catchUp();S.auto={on:true,start:Date.now(),done:0,iv:S.cfg.iv}}
   changed();
 });
+$('steps').innerHTML=STEPS.map(n=>`<button type="button" data-n="${n}">${n}</button>`).join('');
+const setStep=n=>{S.cfg={...S.cfg,step:n,t:Date.now()};changed()};
+$('steps').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setStep(Number(b.dataset.n))});
+$('stepB').addEventListener('click',()=>{
+  const n=Math.floor(Number($('stepN').value));
+  if(!(n>=1&&n<=10000)){$('stepT').textContent='Enter a number from 1 to 10,000.';return}
+  $('stepN').value='';$('stepN').blur();setStep(n);
+});
 $('sizeR').addEventListener('input',e=>{
   S.cfg={...S.cfg,size:Number(e.target.value),t:Date.now()};dirty.add('meta');changed();
 });
@@ -269,6 +284,8 @@ $('copyB').addEventListener('click',async()=>{
 function renderSet(){
   $('sToday').textContent=fmt(today());
   $('sLife').textContent=fmt(life());
+  for(const b of $('steps').children)b.classList.toggle('sel',Number(b.dataset.n)===tapStep());
+  $('stepT').textContent='Now: 1 tap = '+fmt(tapStep())+'. Auto count still adds 1 each time.';
   for(const b of $('speeds').children)b.classList.toggle('sel',Number(b.dataset.s)===S.cfg.iv);
   $('wake').setAttribute('aria-checked',String(!!S.cfg.wake));
   const pv=$('prev'), t=fmt(life());
@@ -287,7 +304,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 3';
+$('sync').textContent='Saved on this device only. Works offline. Version 4';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
