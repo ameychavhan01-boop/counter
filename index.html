@@ -226,8 +226,8 @@ addEventListener('pagehide',()=>{catchUp();flushNow()});
 // letter shape: Mukta SemiBold (SIL Open Font License)
 const SHAPE=new Path2D('M337 -41 241 17 55 -263Q38 -287 32 -303Q25 -319 25 -333Q25 -357 44 -371Q64 -385 95 -385L114 -361Q135 -333 165 -333Q198 -333 220 -358Q242 -382 242 -430Q242 -472 229 -502Q216 -533 202 -552H-10V-636H427V-552H311Q324 -535 338 -502Q352 -468 352 -421Q352 -379 338 -346Q324 -314 302 -292Q279 -270 250 -258Q220 -247 190 -247H180ZM492 -552H407V-636H685V-552H600V0H492ZM879 -552V-330H1056V-552ZM879 -170Q873 -163 858 -156Q843 -150 820 -150Q797 -150 776 -158Q756 -166 740 -181Q724 -196 714 -217Q705 -238 705 -264Q705 -297 723 -314Q741 -330 764 -330H772V-552H665V-636H1249V-552H1164V0H1056V-245H879Z');
 const BOX={x:-22,y:-648,w:1283,h:677}, BRUSH=82, REACH=130; // in shape units
-const board=$('pad'), pc=board.getContext('2d'), ink=document.createElement('canvas'), ic=ink.getContext('2d');
-let U=1, padX=0, padY=0, pen=null, last=null, idle=false, wait=null, full=false, alpha=1, fadeT=0, fadeF=0;
+const board=$('pad'), pc=board.getContext('2d');
+let U=1, padX=0, padY=0, pen=null, last=null, idle=false, wait=null, full=false, doneT=0, doneAt=0, lineLeft=false, view=null;
 // the middle line of each stroke, as points 10 units apart. The finger only has to pass near a stroke:
 // the fill follows this line, so the letter fills to its full width even with a shaky hand
 const LINES=[
@@ -254,15 +254,13 @@ function layoutPad(){
   const w=BOX.w*fit, h=BOX.h*fit;
   padX=(r.width-w)/2;padY=top+(r.height-top-bot-h)/2;U=fit;
   board.style.cssText='left:'+padX+'px;top:'+padY+'px;width:'+w+'px;height:'+h+'px';
-  for(const c of [board,ink]){c.width=Math.round(w*d);c.height=Math.round(h*d)}
-  for(const c of [pc,ic])c.setTransform(fit*d,0,0,fit*d,-BOX.x*fit*d,-BOX.y*fit*d);
-  for(const l of LINES)for(let i=0;i<l.p.length;i++)if(l.on[i])inkDot(l,i);
+  board.width=Math.round(w*d);board.height=Math.round(h*d);
+  view=[fit*d,0,0,fit*d,-BOX.x*fit*d,-BOX.y*fit*d];
   drawPad();
 }
 function inkDot(l,i){
   const [a,b]=l.p[Math.max(0,i-1)],[c,d]=l.p[i];
-  ic.strokeStyle='#ff7a00';ic.lineWidth=BRUSH*2;ic.lineCap='round';
-  ic.beginPath();ic.moveTo(a,b);ic.lineTo(c,d+.01);ic.stroke();
+  pc.beginPath();pc.moveTo(a,b);pc.lineTo(c,d+.01);pc.stroke();
 }
 function fillLine(l,from,to){
   const e=l.p.length-1;
@@ -271,25 +269,25 @@ function fillLine(l,from,to){
 }
 // the top line (the first stroke) is optional: the letters alone complete the name
 const allFull=()=>LINES.every((l,i)=>i===0||l.n===l.p.length);
+// Draws the empty outline and what is written so far. While writing it is not called again: each new bit of
+// orange goes straight onto the screen, kept inside the letters by the clip, so it follows the hand at once
 function drawPad(){
-  const px=1/U;
-  pc.globalCompositeOperation='source-over';pc.globalAlpha=1;
-  pc.clearRect(BOX.x-9,BOX.y-9,BOX.w+18,BOX.h+18);
+  pc.reset?pc.reset():board.width=board.width;
+  pc.setTransform(...view);
   // thin light outline: stroke, then cut out the inside so no inner joins show
-  pc.strokeStyle='rgba(255,255,255,.6)';pc.lineWidth=3*px;pc.lineJoin='round';pc.stroke(SHAPE);
+  pc.strokeStyle='rgba(255,255,255,.6)';pc.lineWidth=3/U;pc.lineJoin='round';pc.stroke(SHAPE);
   pc.globalCompositeOperation='destination-out';pc.fillStyle='#000';pc.fill(SHAPE);
-  pc.globalCompositeOperation='source-over';pc.globalAlpha=alpha;
-  if(full){pc.fillStyle='#ff7a00';pc.fill(SHAPE)}
-  else{
-    pc.save();pc.clip(SHAPE);pc.setTransform(1,0,0,1,0,0);pc.drawImage(ink,0,0);pc.restore();
-  }
-  pc.globalAlpha=1;
+  pc.globalCompositeOperation='source-over';
+  pc.clip(SHAPE);
+  pc.fillStyle=pc.strokeStyle='#ff7a00';pc.lineWidth=BRUSH*2;pc.lineCap='round';
+  if(full)pc.fill(SHAPE);
+  else for(const l of LINES)for(let i=0;i<l.p.length;i++)if(l.on[i])inkDot(l,i);
 }
 function clearPad(){
-  clearTimeout(fadeT);cancelAnimationFrame(fadeF);
-  for(const l of LINES){l.on.fill(0);l.n=0;l.at=-1}full=false;alpha=1;last=null;
-  ic.clearRect(BOX.x-9,BOX.y-9,BOX.w+18,BOX.h+18);
-  if(S.cfg.write)drawPad();
+  clearTimeout(doneT);
+  for(const l of LINES){l.on.fill(0);l.n=0;l.at=-1}
+  full=false;last=null;
+  if(S.cfg.write&&view)drawPad();
 }
 const toShape=e=>{const r=$('home').getBoundingClientRect();return[(e.clientX-r.left-padX)/U+BOX.x,(e.clientY-r.top-padY)/U+BOX.y]};
 function lineTo(e){
@@ -314,44 +312,44 @@ function lineTo(e){
 function penDown(e){
   if(pen!==null&&e.pointerType!=='pen')return; // one finger at a time; a pencil wins over a resting palm
   pen=e.pointerId;last=null;idle=false;wait=null;for(const l of LINES)l.at=-1;
-  // just finished a name and starting at the top: it may be the top line of that name, so look at the direction first
-  if(full&&Math.abs(toShape(e)[1]+595)<REACH){wait=[e];return}
   if(full)clearPad();
+  const p=toShape(e);
+  // the last name had no top line and this starts at the top: it may be that line, so watch its direction
+  if(lineLeft&&performance.now()-doneAt<1500&&Math.abs(p[1]+595)<REACH)wait=p;
+  lineLeft=false;
   try{$('home').setPointerCapture(pen)}catch(x){}
-  lineTo(e);drawPad();
+  lineTo(e);
 }
 $('home').addEventListener('pointermove',e=>{
   if(e.pointerId!==pen||idle)return;
   const l=e.getCoalescedEvents?e.getCoalescedEvents():[];
+  for(const x of l.length?l:[e])lineTo(x);
   if(wait){
-    wait.push(e);
-    const [a,b]=toShape(wait[0]),[c,d]=toShape(e);
-    if(Math.hypot(c-a,d-b)<70)return;
-    const w=wait;wait=null;
-    if(Math.abs(c-a)>Math.abs(d-b)*1.7){idle=true;return} // yes, the top line: nothing to mark
-    clearPad();for(const x of w)lineTo(x); // no, a new letter: write it on the next name
-  }else for(const x of l.length?l:[e])lineTo(x);
-  if(allFull()){idle=true;nameDone()}else drawPad(); // idle: the rest of this stroke does not mark the next name
+    const [c,d]=toShape(e), dx=Math.abs(c-wait[0]), dy=Math.abs(d-wait[1]);
+    if(Math.hypot(dx,dy)>=70){
+      wait=null;
+      if(dx>dy*1.7){idle=true;clearPad();return} // yes, the top line of the finished name: not part of the next one
+    }
+  }
+  if(allFull()){idle=true;nameDone()} // idle: the rest of this stroke does not mark the next name
 });
 function penUp(e){
   if(e.pointerId!==pen)return;
   pen=null;last=null;
-  if(full||idle||wait)return;
+  if(full||idle)return;
+  if(wait){wait=null;clearPad();return}
   // hand lifted: every stroke that is mostly written fills up by itself
   // (the left part of म needs a little more, as writing its neighbours already touches it)
   LINES.forEach((l,i)=>{if(l.n>=l.p.length*(i===3?.7:.55))fillLine(l,0,l.p.length-1)});
-  if(allFull())nameDone();else drawPad();
+  if(allFull())nameDone();
 }
 $('home').addEventListener('pointerup',penUp);
 $('home').addEventListener('pointercancel',penUp);
 function nameDone(){
-  full=true;alpha=1;drawPad();
+  lineLeft=LINES[0].n<LINES[0].p.length*.55;doneAt=performance.now();
+  full=true;drawPad();
   addCount(dayKey(Date.now()),1);changed();
-  fadeT=setTimeout(()=>{
-    const t0=performance.now();
-    const f=now=>{alpha=Math.max(0,1-(now-t0)/250);if(alpha>0){drawPad();fadeF=requestAnimationFrame(f)}else clearPad()};
-    fadeF=requestAnimationFrame(f);
-  },600);
+  doneT=setTimeout(clearPad,70); // one blink of the full name, then a fresh outline
 }
 
 // ---------- settings page ----------
@@ -458,7 +456,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 7';
+$('sync').textContent='Saved on this device only. Works offline. Version 8';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
