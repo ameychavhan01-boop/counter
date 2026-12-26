@@ -27,6 +27,21 @@ body.write #home{touch-action:none}
 body.write #pad{display:block}
 body.free #pad{display:none}
 body.free #sheet{display:block}
+#bookB{display:none;bottom:max(14px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left))}
+body.free #bookB{display:grid}
+#book{position:fixed;inset:0;background:#000;display:none;touch-action:none}
+#book.open{display:block}
+#leaf{position:absolute;inset:0;width:100%;height:100%}
+.bt,.bb{position:absolute;left:0;right:0;display:flex;align-items:center;gap:10px;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));color:#999;font-size:14px}
+.bt{top:max(14px,env(safe-area-inset-top));height:48px}
+.bb{bottom:max(12px,env(safe-area-inset-bottom));height:52px}
+#bDay{flex:1}
+#bNo{font-variant-numeric:tabular-nums}
+#bR{flex:1;min-width:0;height:44px;accent-color:#aaa}
+.bi{width:48px;height:48px;font-size:28px;line-height:1;color:#bbb;flex:none}
+.bi:disabled{color:#333}
+#bDel{min-height:44px;color:#888;font-size:14px;padding:0 8px;flex:none}
+#bDel.arm{color:#fff}
 body.write #num{position:absolute;top:max(18px,calc(env(safe-area-inset-top) + 8px));left:0;right:0;text-align:center;color:#bbb}
 body.write #auto{display:none}
 .tog+.size{margin-top:12px}
@@ -75,6 +90,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 </head>
 <body>
 <div id="home"><canvas id="pad" aria-hidden="true"></canvas><canvas id="sheet" aria-hidden="true"></canvas><div id="num">3,93,268</div></div>
+<button class="ic" id="bookB" type="button" aria-label="Open the notebook"><svg viewBox="0 0 24 24"><path d="M12 6.2C10 4.700 7 4.200 3 4.500V18c4-.3 7 .2 9 1.700 2-1.500 5-2 9-1.700V4.500c-4-.3-7 .2-9 1.700zm-1 10.400c-1.700-.7-3.700-1-6-.9V6.400c2.600 0 4.600.4 6 1.400zm8-.9c-2.300-.1-4.300.2-6 .9V7.800c1.400-1 3.400-1.400 6-1.400z"/></svg></button>
 <button class="ic" id="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
 <button class="ic" id="auto" type="button" aria-label="Start auto count"><svg viewBox="0 0 24 24" id="autoic"><path d="M8 5v14l11-7z"/></svg></button>
 
@@ -93,6 +109,12 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
   <div class="tog"><span>Write राम freely, anywhere</span><button class="sw" id="fr" role="switch" aria-checked="false" aria-label="Write राम freely, anywhere"></button></div>
   <p class="note">No outline. Write राम in your own handwriting, any size, anywhere on the screen. When it is recognised it turns orange, adds 1 and disappears. The top line is optional.</p>
   <p class="note">Tapping and auto count are off while you write.</p>
+
+  <h2>Notebook</h2>
+  <div class="row"><button class="btn" id="openB" type="button">Open notebook</button><span class="note" id="bookT" style="margin:0" aria-live="polite"></span></div>
+  <p class="note">Each name you write freely is also kept here in your own handwriting, resized to fit the next space on the line. It stays on this device only.</p>
+  <div class="tog" style="margin-top:12px"><span>Show the ruled page while I write</span><button class="sw" id="pg" role="switch" aria-checked="false" aria-label="Show the ruled page while I write"></button></div>
+  <div class="size"><span>Names in one line</span><input id="perR" type="range" min="3" max="12" step="1" value="6" aria-label="Names in one line" style="flex:1;height:44px;accent-color:#fff"><span id="perP" style="min-width:2em;text-align:right">6</span></div>
 
   <h2>Counts added by one tap</h2>
   <div class="seg" id="steps"></div>
@@ -119,8 +141,17 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 
   <h2>Day by day</h2>
   <ul id="hist"></ul>
+  <h2>Empty the notebook</h2>
+  <button class="btn" id="emptyB" type="button">Empty</button>
+  <p class="note">Deletes all saved handwriting for good. Your counts stay.</p>
   <p id="sync">Connecting…</p>
  </div>
+</section>
+
+<section id="book" aria-label="Notebook">
+ <canvas id="leaf" role="img" aria-label="Page of handwritten names"></canvas>
+ <div class="bt"><span id="bDay"></span><button id="bDel" type="button">Remove last name</button><button class="bi" id="bClose" type="button" aria-label="Close the notebook">&times;</button></div>
+ <div class="bb"><button class="bi" id="bPrev" type="button" aria-label="Page before">&lsaquo;</button><input id="bR" type="range" min="0" max="0" value="0" aria-label="Page"><span id="bNo"></span><button class="bi" id="bNext" type="button" aria-label="Next page">&rsaquo;</button></div>
 </section>
 
 <script>
@@ -175,7 +206,7 @@ function render(){
   num.style.fontSize=(writing()?26:fitSize(t.length,innerWidth))+'px';
   if(setOpen)renderSet();
 }
-addEventListener('resize',()=>{render();layoutPad();layoutSheet()});
+addEventListener('resize',()=>{render();layoutPad();layoutSheet();if(bookOpen)showPage(bookPage)});
 
 function tap(e){
   if(setOpen||e.target.closest('button'))return;
@@ -459,15 +490,16 @@ function findName(ps){
 }
 const SURE=.3, LIKELY=-1.8; // sure: count at once. likely: count when the hand rests or the next name is done
 const sheet=$('sheet'), fc=sheet.getContext('2d');
-let strokes=[], cur=null, fpen=null, ftype='', restT=0, wipeT=0, flashT=0, flash=null, lastBox=null, lastAt=0, fx0=0, fy0=0;
+let strokes=[], cur=null, fpen=null, ftype='', restT=0, wipeT=0, flashT=0, flash=null, lastBox=null, lastAt=0, recent=[], over=null, overAt=0, fx0=0, fy0=0;
 function layoutSheet(){
   document.body.classList.toggle('free',!!S.cfg.free);
   clearTimeout(restT);clearTimeout(wipeT);clearTimeout(flashT);
-  strokes=[];cur=null;fpen=null;flash=null;lastBox=null;
-  if(!S.cfg.free){sheet.width=sheet.height=0;return}
+  strokes=[];cur=null;fpen=null;flash=null;lastBox=null;recent=[];over=null;
+  if(!S.cfg.free){sheet.width=sheet.height=0;loadTail();return}
   const r=$('home').getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2);
   sheet.width=Math.round(r.width*d);sheet.height=Math.round(r.height*d);
   fc.setTransform(d,0,0,d,0,0);fc.lineCap=fc.lineJoin='round';fc.lineWidth=5;
+  loadTail();
 }
 function trail(p,from,color){
   fc.strokeStyle=color;fc.beginPath();fc.moveTo(p[Math.max(0,from-1)][0],p[Math.max(0,from-1)][1]);
@@ -476,6 +508,7 @@ function trail(p,from,color){
 }
 function drawSheet(){
   fc.clearRect(0,0,sheet.width,sheet.height);
+  if(backOn&&back.width)fc.drawImage(back,0,0,innerWidth,innerHeight);
   if(flash)for(const p of flash)trail(p,0,'#ff7a00');
   for(const p of strokes)trail(p,0,'#e8e8e8');
   if(cur)trail(cur,0,'#e8e8e8');
@@ -510,33 +543,225 @@ function freeUp(e){
   if(!p)return;
   const b=boxOf([p]), L=lastBox;
   // the top line drawn after the name was already counted: belongs to that name
-  if(L&&!strokes.length&&isLine(p)&&b.y+b.h/2>L.y-L.h*.6&&b.y+b.h/2<L.y+L.h*.4&&Math.min(b.x+b.w,L.x+L.w)-Math.max(b.x,L.x)>L.w*.4){drawSheet();return}
-  // the last bit of म finished just after the name was counted: also belongs to that name
-  // (a new name on the same spot starts at the left, so it is not mistaken for this)
+  if(strokes.every(q=>q.late)&&isLine(p)){
+    const y=b.y+b.h/2, now=performance.now();
+    // one long line may cover several names: each gets its own piece
+    const under=recent.filter(N=>{const B=N.box;return !N.line&&now-N.at<25000&&y>B.y-B.h*.6&&y<B.y+B.h*.4&&Math.min(b.x+b.w,B.x+B.w)-Math.max(b.x,B.x)>B.w*.4});
+    if(under.length){for(const N of under){topLine(N,p);keepName(N)}giveBack(strokes);strokes=[];drawSheet();return}
+  }
+  // maybe the last bit of म, finished just after the name was counted. Or the start of a new name: the next strokes will tell
   const mx=b.x+b.w/2, my=b.y+b.h/2;
-  if(L&&!strokes.length&&performance.now()-lastAt<1200&&mx>L.x+L.w*.55&&mx<L.x+L.w*1.08&&b.x>L.x+L.w*.35&&my>L.y-L.h*.2&&my<L.y+L.h*1.2){lastAt=performance.now();drawSheet();return}
+  if(L&&strokes.every(q=>q.late)&&performance.now()-lastAt<1200&&mx>L.x+L.w*.55&&mx<L.x+L.w*1.08&&b.x>L.x+L.w*.35&&my>L.y-L.h*.2&&my<L.y+L.h*1.2){lastAt=performance.now();p.late=recent[recent.length-1]}
   if(Math.max(b.w,b.h)<4){drawSheet();return} // a stray dot
   strokes.push(p);
-  if(!look(SURE))restT=setTimeout(()=>{if(!look(LIKELY))wipeT=setTimeout(()=>{strokes=[];drawSheet()},6000)},650);
+  if(!look(SURE))restT=setTimeout(()=>{if(strokes.every(q=>q.late)){giveBack(strokes);strokes=[];drawSheet()}else if(!look(LIKELY))wipeT=setTimeout(()=>{strokes=[];drawSheet()},6000)},650);
 }
 for(const t of ['pointerup','pointercancel','lostpointercapture'])$('home').addEventListener(t,freeUp);
+function giveBack(ps){ // late strokes go to the name they finish
+  const to=new Set();
+  for(const p of ps)if(p.late&&Math.max(boxOf([p]).w,boxOf([p]).h)>=4){p.late.ps.push(p);to.add(p.late)}
+  for(const N of to)keepName(N);
+}
+function topLine(N,p){
+  const B=N.box, q=linePart(p,B.x-.2*B.h,B.x+B.w+.3*B.h);
+  if(q){N.ps.push(q);N.line=true}
+}
+function newName(ps,day){ // a counted name goes into the notebook
+  const body=ps.filter(p=>!isLine(p)), N={ps:body,box:boxOf(body),d:day,at:performance.now(),line:false}, B=N.box;
+  let long=null;
+  const lines=[];
+  for(const p of ps)if(isLine(p)){
+    const o=boxOf([p]), y=o.y+o.h/2;
+    if(o.w<B.w*.6&&y>B.y&&y<B.y+B.h&&o.x>B.x-.2*B.h&&o.x<B.x+B.w)body.push(p); // a flat part of a letter
+    else if(y>B.y-B.h*.7&&y<B.y+B.h*.45)lines.push([Math.abs(y-B.y),p]);
+  }
+  lines.sort((a,b)=>a[0]-b[0]);
+  if(lines.length){ // one top line is enough: the nearest
+    const p=lines[0][1];topLine(N,p);
+    if(Math.max(p[0][0],p[p.length-1][0])>B.x+B.w*1.8)long=p;
+  }
+  // a long line drawn first also belongs to the next names under it
+  if(!N.line&&over&&performance.now()-overAt<25000){
+    const o=boxOf([over]),y=o.y+o.h/2;
+    if(y>B.y-B.h*.6&&y<B.y+B.h*.4&&Math.min(o.x+o.w,B.x+B.w)-Math.max(o.x,B.x)>B.w*.4){topLine(N,over);long=over}
+  }
+  if(long){over=linePart(long,B.x+B.w*1.05,1e9);if(over)overAt=performance.now()}
+  recent.push(N);if(recent.length>40)recent.shift();
+  keepName(N);
+}
 function look(min){
   const {z,k}=findName(strokes);
   if(z<min)return false;
   const name=strokes.slice(-k), rest=strokes.slice(0,-k);
-  let n=1;flash=name;
+  // a last stroke of the name before is not part of this one, if this one is clear without it
+  while(name.length>1&&name[0].late){const x=picture(name.slice(1));if(!x||netScore(x)<Math.min(SURE,z-1.5))break;rest.push(name.shift())}
+  const found=[name];flash=name;
   // an unclear name just before this one: now that it is separate, count it if it is likely
-  if(rest.length){const o=findName(rest);if(o.z>=LIKELY){n=2;flash=name.concat(rest.slice(-o.k))}}
-  strokes=[];lastAt=performance.now();lastBox=boxOf(name.filter(p=>!isLine(p)));
-  addCount(dayKey(Date.now()),n);changed();
+  if(rest.length){const o=findName(rest);if(o.z>=LIKELY){const q=rest.slice(-o.k);found.unshift(q);flash=name.concat(q)}}
+  strokes=[];lastAt=performance.now();
+  const day=dayKey(Date.now());
+  addCount(day,found.length);changed();
+  giveBack(rest.filter(q=>!found.some(f=>f.includes(q))));
+  {const o=rest.filter(q=>isLine(q)&&!q.late).pop();if(o){over=o;overAt=performance.now()}} // a top line drawn first that was not needed to recognise the name
+  for(const q of found)newName(q,day);
+  lastBox=recent[recent.length-1].box;
   drawSheet();
   clearTimeout(flashT);flashT=setTimeout(()=>{flash=null;drawSheet()},220);
   return true;
 }
 
+// ---------- notebook: every freely written name is kept, in the writer's own hand, on ruled pages ----------
+// Kept only on this device (IndexedDB). Names are numbered 0, 1, 2... so any page can be read directly.
+// one name: {d: day, w: width, s: points} with the letters 1000 units high; s = [points in stroke, x, y, x, y ..., next stroke]
+let bookDb=null, bookN=0, bookBad=false, tail=[], tailAt=0;
+const asked=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const bookStore=mode=>bookDb.transaction('names',mode).objectStore('names');
+const settled=t=>new Promise((ok,no)=>{t.oncomplete=()=>ok();t.onabort=t.onerror=()=>no(t.error)}); // really on the disk
+async function openDb(){
+  const r=indexedDB.open('jsr-book',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('names');
+  bookDb=await asked(r);
+  bookDb.onversionchange=()=>bookDb.close();
+  bookN=await asked(bookStore('readonly').count());
+}
+let bookNote='';
+let bookQ=openDb().catch(()=>{bookBad=true}); // everything that touches the book waits in this queue, so the order is always kept
+const inBook=fn=>bookQ=bookQ.then(async()=>{
+  // the iPad can drop the connection while the app rests in the background: connect again and repeat once
+  try{if(bookBad)throw 0;await fn()}catch(e){await openDb();bookBad=false;await fn()}
+}).catch(()=>{if(!bookDb)bookBad=true;bookNote='The last name was counted, but it could not be saved in the notebook.'});
+function thin(p,e){ // drop points that make no visible difference
+  if(p.length<3)return p;
+  const keep=new Uint8Array(p.length), todo=[[0,p.length-1]];keep[0]=keep[p.length-1]=1;
+  while(todo.length){
+    const [a,b]=todo.pop(),[x,y]=p[a],dx=p[b][0]-x,dy=p[b][1]-y,L=dx*dx+dy*dy;let m=0,at=-1;
+    for(let i=a+1;i<b;i++){
+      const t=L?Math.max(0,Math.min(1,((p[i][0]-x)*dx+(p[i][1]-y)*dy)/L)):0,q=Math.hypot(p[i][0]-x-t*dx,p[i][1]-y-t*dy);
+      if(q>m){m=q;at=i}
+    }
+    if(m>e){keep[at]=1;todo.push([a,at],[at,b])}
+  }
+  return p.filter((_,i)=>keep[i]);
+}
+function linePart(p,x0,x1){ // the piece of a top line between two places
+  const o=[];
+  for(let i=1;i<p.length;i++){
+    const [a,b]=p[i-1],[c,d]=p[i],n=Math.max(1,Math.ceil(Math.hypot(c-a,d-b)/3));
+    for(let k=i>1?1:0;k<=n;k++){const x=a+(c-a)*k/n;if(x>=x0&&x<=x1)o.push([x,b+(d-b)*k/n])}
+  }
+  return o.length>1?o:null;
+}
+function pack(N){
+  const k=1000/Math.max(1,N.box.h), s=[];
+  for(const p of N.ps){
+    const q=thin(p.map(([x,y])=>[(x-N.box.x)*k,(y-N.box.y)*k]),4);
+    s.push(q.length);for(const [x,y] of q)s.push(Math.max(-32000,Math.min(32000,Math.round(x))),Math.max(-32000,Math.min(32000,Math.round(y))));
+  }
+  return {d:N.d,w:Math.round(N.box.w*k),s:Int16Array.from(s)};
+}
+function keepName(N){ // new name, or the same one again after its last stroke arrived
+  const r=pack(N);
+  inBook(async()=>{
+    const st=bookStore('readwrite'), end=settled(st.transaction);
+    const i=N.i===undefined?await asked(st.count()):N.i;
+    st.put(r,i);await end;
+    if(N.i===undefined){N.i=i;if(i===0&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}
+    bookN=Math.max(bookN,N.i+1);bookNote='';
+    if(S.cfg.page&&S.cfg.free){
+      const g=grid(), at=Math.floor(N.i/g.n)*g.n;
+      if(at!==tailAt){tail=[];tailAt=at}
+      tail[N.i-tailAt]=r;drawTail();drawSheet();
+    }
+  });
+}
+const perLine=()=>Math.min(12,Math.max(3,Math.round(Number(S.cfg.per)||6)));
+function grid(){ // the same page for reading and for writing on
+  const W=innerWidth,H=innerHeight,top=78,bot=92,side=Math.max(14,W*.03);
+  const per=Math.max(perLine(),Math.round(perLine()*Math.min(1.8,W/H))), cw=(W-2*side)/per;
+  const rows=Math.max(1,Math.floor((H-top-bot)/(cw*.64))), rh=(H-top-bot)/rows;
+  return {W,H,top,side,per,cw,rows,rh,n:per*rows};
+}
+function drawPage(x,g,list,newest){
+  x.lineWidth=1;x.strokeStyle='rgba(255,255,255,.2)';x.beginPath();
+  for(let r=0;r<=g.rows;r++){const y=Math.round(g.top+r*g.rh)+.5;x.moveTo(0,y);x.lineTo(g.W,y)}
+  x.stroke();
+  x.lineCap=x.lineJoin='round';x.lineWidth=Math.max(1.3,g.rh*.034);x.strokeStyle=newest===undefined?'#ececec':'#8d8d8d';
+  list.forEach((m,i)=>{
+    if(!m||i>=g.n)return;
+    // the size fits the line; the shape stays exactly as written
+    let a=0,b=m.w;for(let k=0;k<m.s.length;){const n=m.s[k++];for(let j=0;j<n;j++,k+=2){a=Math.min(a,m.s[k]);b=Math.max(b,m.s[k])}}
+    const z=Math.min(g.rh*.56/1000,g.cw*.88/(b-a)), base=g.top+(Math.floor(i/g.per)+1)*g.rh-g.rh*.13;
+    const ox=g.side+(i%g.per+.5)*g.cw-(a+b)/2*z, oy=base-1000*z;
+    x.beginPath();
+    for(let k=0;k<m.s.length;){const n=m.s[k++];for(let j=0;j<n;j++,k+=2){const px=ox+m.s[k]*z,py=oy+m.s[k+1]*z;j?x.lineTo(px,py):x.moveTo(px,py);if(n===1)x.lineTo(px,py+.01)}}
+    x.stroke();
+  });
+}
+// the page behind the writing, ready-made as one picture so writing stays smooth
+const back=document.createElement('canvas');let backOn=false;
+function drawTail(){
+  backOn=!!(S.cfg.page&&S.cfg.free&&sheet.width);
+  if(!backOn){back.width=back.height=0;return}
+  back.width=sheet.width;back.height=sheet.height;
+  const x=back.getContext('2d'),d=sheet.width/innerWidth;x.setTransform(d,0,0,d,0,0);
+  drawPage(x,grid(),tail,true);
+}
+function loadTail(){
+  drawTail();if(!backOn){tail=[];return}
+  inBook(async()=>{
+    const g=grid();tailAt=Math.floor(Math.max(0,bookN-1)/g.n)*g.n;
+    tail=await asked(bookStore('readonly').getAll(IDBKeyRange.bound(tailAt,tailAt+g.n-1)));
+    drawTail();drawSheet();
+  });
+}
+// reading
+let bookOpen=false, bookPage=0, bookDraw=0;
+const leaf=$('leaf');
+const bookPages=()=>Math.max(1,Math.ceil(bookN/grid().n));
+function showPage(p){
+  const g=grid(), me=++bookDraw;
+  return inBook(async()=>{
+    if(!bookOpen||me!==bookDraw)return;
+    const all=bookPages();bookPage=Math.max(0,Math.min(all-1,p));
+    const at=bookPage*g.n, L=await asked(bookStore('readonly').getAll(IDBKeyRange.bound(at,at+g.n-1)));
+    if(!bookOpen||me!==bookDraw)return;
+    const d=Math.min(devicePixelRatio||1,2), x=leaf.getContext('2d');
+    leaf.width=Math.round(g.W*d);leaf.height=Math.round(g.H*d);x.setTransform(d,0,0,d,0,0);
+    drawPage(x,g,L);
+    const a=L.length?nice(L[0].d):'', b=L.length?nice(L[L.length-1].d):'';
+    $('bDay').textContent=!L.length?'Nothing written yet':a===b?a:a+' – '+b;
+    $('bNo').textContent='Page '+fmt(bookPage+1)+' of '+fmt(all)+' · '+fmt(bookN)+(bookN===1?' name':' names');
+    $('bR').max=all-1;$('bR').value=bookPage;$('bR').style.visibility=all>1?'':'hidden';
+    $('bPrev').disabled=bookPage===0;$('bNext').disabled=bookPage>=all-1;
+    $('bDel').style.visibility=L.length&&bookPage===all-1?'':'hidden';
+  });
+}
+function openBook(){
+  bookOpen=true;$('book').classList.add('open');
+  if(bookBad){$('bDay').textContent='This browser does not allow the notebook to be saved.';return}
+  inBook(async()=>{bookN=await asked(bookStore('readonly').count())});
+  inBook(()=>{showPage(bookPages()-1)});
+}
+function closeBook(){bookOpen=false;$('book').classList.remove('open');leaf.width=leaf.height=0;loadTail();if(setOpen)renderSet()}
+$('bookB').addEventListener('click',openBook);
+$('openB').addEventListener('click',openBook);
+$('bClose').addEventListener('click',closeBook);
+$('bPrev').addEventListener('click',()=>showPage(bookPage-1));
+$('bNext').addEventListener('click',()=>showPage(bookPage+1));
+$('bR').addEventListener('input',e=>showPage(Number(e.target.value)));
+addEventListener('keydown',e=>{if(!bookOpen||e.target===$('bR'))return;if(e.key==='ArrowRight')showPage(bookPage+1);if(e.key==='ArrowLeft')showPage(bookPage-1);if(e.key==='Escape')closeBook()});
+let sw0=null;
+leaf.addEventListener('pointerdown',e=>{if(e.isPrimary){sw0=[e.clientX,e.clientY];try{leaf.setPointerCapture(e.pointerId)}catch(x){}}});
+leaf.addEventListener('pointerup',e=>{
+  if(!sw0||!e.isPrimary)return;
+  const dx=e.clientX-sw0[0],dy=e.clientY-sw0[1];sw0=null;
+  if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3)showPage(bookPage+(dx<0?1:-1));
+});
+leaf.addEventListener('pointercancel',()=>{sw0=null});
+
 // ---------- settings page ----------
 let setOpen=false;
-$('menu').addEventListener('click',()=>{setOpen=true;$('set').classList.add('open');renderSet()});
+$('menu').addEventListener('click',()=>{setOpen=true;$('set').classList.add('open');renderSet();inBook(()=>{if(setOpen)renderSet()})});
 $('close').addEventListener('click',()=>{setOpen=false;$('set').classList.remove('open');render()});
 
 $('speeds').innerHTML=SPEEDS.map(s=>`<button type="button" data-s="${s}">${s}</button>`).join('');
@@ -567,6 +792,9 @@ $('fr').addEventListener('click',()=>{
   S.cfg={...S.cfg,free:!S.cfg.free,write:false,t:Date.now()};
   pen=null;clearPad();changed();layoutPad();layoutSheet();
 });
+$('pg').addEventListener('click',()=>{S.cfg={...S.cfg,page:!S.cfg.page,t:Date.now()};changed();loadTail()});
+$('perR').addEventListener('input',e=>{S.cfg={...S.cfg,per:Number(e.target.value),t:Date.now()};changed()});
+$('perR').addEventListener('change',()=>loadTail());
 $('nameR').addEventListener('input',e=>{
   S.cfg={...S.cfg,name:Number(e.target.value),t:Date.now()};changed();layoutPad();
 });
@@ -594,6 +822,21 @@ twoStep($('undoB'),'Remove',check=>{
   const can=Math.min(k,r?r.n:0);
   if(can>0){addCount(d,-can);changed()}
   $('undoN').value='';
+});
+twoStep($('emptyB'),'Empty',check=>{
+  if(!bookN)return false;
+  if(check)return;
+  inBook(async()=>{await asked(bookStore('readwrite').clear());bookN=0;tail=[];tailAt=0;recent=[];loadTail();renderSet()});
+});
+twoStep($('bDel'),'Remove last name',check=>{
+  if(!bookN)return false;
+  if(check)return;
+  inBook(async()=>{
+    const st=bookStore('readwrite'), end=settled(st.transaction), n=await asked(st.count());if(!n)return;
+    const m=await asked(st.get(n-1));st.delete(n-1);await end;bookN=n-1;recent=[];
+    const r=S.days[own(m.d)];if(r&&r.n>0){addCount(m.d,-1);changed()} // its count goes too
+    showPage(bookPages()-1);
+  });
 });
 twoStep($('fixB'),'Set total',check=>{
   const v=Math.floor(Number($('fixN').value));
@@ -627,6 +870,9 @@ function renderSet(){
   $('wake').setAttribute('aria-checked',String(!!S.cfg.wake));
   $('wr').setAttribute('aria-checked',String(!!S.cfg.write));
   $('fr').setAttribute('aria-checked',String(!!S.cfg.free));
+  $('pg').setAttribute('aria-checked',String(!!S.cfg.page));
+  $('perR').value=perLine();$('perP').textContent=perLine();
+  $('bookT').textContent=bookBad?'This browser does not allow the notebook to be saved.':bookNote||fmt(bookN)+(bookN===1?' name':' names')+' saved';
   $('nameR').value=nameSize();$('nameP').textContent=nameSize()+'%';
   const pv=$('prev'), t=fmt(life());
   if(document.activeElement!==$('sizeR'))$('sizeR').value=S.cfg.size||64;
@@ -644,7 +890,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 11';
+$('sync').textContent='Saved on this device only. Works offline. Version 12';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
