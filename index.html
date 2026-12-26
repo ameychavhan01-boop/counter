@@ -118,7 +118,8 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 
   <h2>Notebook</h2>
   <div class="row"><button class="btn" id="openB" type="button">Open notebook</button><span class="note" id="bookT" style="margin:0" aria-live="polite"></span></div>
-  <p class="note">The screen is split in two. On the black side, write राम at any size: it waits for your top line, then goes straight into the next space of the notebook and adds 1. On the notebook side, write and erase by hand like on paper; that does not change the count. The notebook stays on this device only.</p>
+  <div class="row" style="margin-top:10px"><button class="btn" id="pdfB" type="button">Save as PDF</button><span class="note" id="pdfT" style="margin:0" aria-live="polite">All pages, with the date on each</span></div>
+  <p class="note">The screen is split in two. On the black side, write राम at any size: it adds 1, stays for one second so you can finish the top line, and then goes into the next space of the notebook. On the notebook side, write and erase by hand like on paper; that does not change the count. The notebook stays on this device only.</p>
 
   <div class="size"><span>Names in one line</span><input id="perR" type="range" min="2" max="12" step="1" value="4" aria-label="Names in one line" style="flex:1;height:44px;accent-color:#fff"><span id="perP" style="min-width:2em;text-align:right">4</span></div>
 
@@ -159,6 +160,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
   <button class="tl" id="tPen" type="button" aria-label="Pen" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 20l1-4.500L16.500 4a2 2 0 0 1 2.800 0l.7.7a2 2 0 0 1 0 2.800L8.500 19z"/><path d="M14.500 6l3.500 3.500"/></svg></button>
   <button class="tl" id="tEr" type="button" aria-label="Eraser" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 20l-5.200-5.200a2 2 0 0 1 0-2.800L12 3.800a2 2 0 0 1 2.800 0l5.400 5.400a2 2 0 0 1 0 2.800L12.200 20z"/><path d="M8 8l8 8M7 20h13"/></svg></button>
   <button class="tl" id="tUn" type="button" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-4"/></svg></button>
+  <button class="tl" id="bPdf" type="button" aria-label="Save all pages as a PDF" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3v11M8 10.500l4 4 4-4"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></button>
   <button id="bDel" type="button">Remove last</button><button class="bi" id="bClose" type="button" aria-label="Close the notebook">&times;</button></div>
  <div class="bb"><button class="bi" id="bPrev" type="button" aria-label="Page before">&lsaquo;</button><input id="bR" type="range" min="0" max="0" value="0" aria-label="Page"><span id="bNo"></span><button class="bi" id="bNext" type="button" aria-label="Next page">&rsaquo;</button></div>
 </section>
@@ -460,14 +462,31 @@ function netScore(x){ // x: NH*NW picture, 0 to 1. Above 0 means more likely र
 }
 const boxOf=ps=>{let a=1/0,b=1/0,c=-1/0,d=-1/0;for(const p of ps)for(const [x,y] of p){if(x<a)a=x;if(x>c)c=x;if(y<b)b=y;if(y>d)d=y}return{x:a,y:b,w:c-a,h:d-b}};
 const isLine=p=>{const b=boxOf([p]);return b.w>24&&b.h<b.w*.3&&Math.abs(p[p.length-1][0]-p[0][0])>b.w*.8};
-function picture(ps){ // strokes -> the same kind of small picture the recogniser learned from
-  const body=ps.filter(p=>!isLine(p));
+// drawn across in one go: straight, bent, hooked, shaky or steep. Letters turn back or stand upright
+function lineLike(p){
+  if(p.ll!==undefined)return p.ll;
+  const b=boxOf([p]);let l=0,o=p[0];
+  if(b.w<14||Math.abs(p[p.length-1][0]-p[0][0])<b.w*.75||b.h>b.w*.85)return false;
+  for(const q of p)if(q===p[p.length-1]||Math.hypot(q[0]-o[0],q[1]-o[1])>b.w*.08){l+=Math.hypot(q[0]-o[0],q[1]-o[1]);o=q}
+  return l<=Math.hypot(b.w,b.h)*1.4;
+}
+const midY=(p,x0=-1e9,x1=1e9)=>{let n=0,t=0;for(const [x,y] of p)if(x>=x0&&x<=x1){t+=y;n++}return n?t/n:p.reduce((v,q)=>v+q[1],0)/p.length};
+function lined(ps){ // for each stroke: is it a top line of these letters?
+  return ps.map((p,i)=>{
+    if(isLine(p))return true;
+    if(ps.length<4||(i&&i<ps.length-1)||!lineLike(p))return false;
+    const B=boxOf(ps.filter(q=>q!==p&&!isLine(q)));
+    return B.w<1e6&&boxOf([p]).w>B.w*.35&&midY(p)<B.y+B.h*.25;
+  });
+}
+function picture(ps,top=ps.map(isLine)){ // strokes -> the same kind of small picture the recogniser learned from
+  const body=ps.filter((_,i)=>!top[i]);
   if(!body.length)return null;
   const b=boxOf(body), h=Math.max(b.h,b.w*.2), step=h/55;
   if(b.w<14||b.h<10||b.w>b.h*7||b.h>b.w*3)return null;
   const seen=new Set(), X=[],Y=[];
-  for(const p of ps){
-    const line=body.length<ps.length&&isLine(p);
+  for(let j=0;j<ps.length;j++){
+    const p=ps[j], line=top[j];
     for(let i=0;i<p.length;i++){
       const [x1,y1]=p[i],[x0,y0]=p[i?i-1:0],n=Math.max(1,Math.ceil(Math.hypot(x1-x0,y1-y0)/step));
       for(let k=1;k<=n;k++){
@@ -495,7 +514,10 @@ function findName(ps){
   let z=-99,k=0;
   for(let n=1;n<=Math.min(ps.length,16);n++){
     const a=picture(ps.slice(-n));if(!a)continue;
-    const s=netScore(a);if(s>z){z=s;k=n}
+    let s=netScore(a);
+    const q=ps.slice(-n);
+    if(s<SURE&&n>3){const t=lined(q);if(t.some((v,i)=>v&&!isLine(q[i]))){const c=picture(q,t);if(c)s=Math.max(s,netScore(c))}} // a steep top line
+    if(s>z){z=s;k=n}
   }
   return {z,k};
 }
@@ -503,12 +525,12 @@ function findName(ps){
 const isFlat=p=>{const b=boxOf([p]);if(b.w<=24||b.h>=b.w*.5||Math.abs(p[p.length-1][0]-p[0][0])<b.w*.85)return false;let l=0;for(let i=1;i<p.length;i++)l+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);return Math.hypot(b.w,b.h)>l*.85};
 const SURE=.3, LIKELY=-1.8; // sure: count at once. likely: count when the hand rests or the next name is done
 const sheet=$('sheet'), fc=sheet.getContext('2d');
-let strokes=[], cur=null, fpen=null, ftype='', restT=0, wipeT=0, holdT=0, held=null, lastBox=null, lastAt=0, recent=[], over=null, overAt=0, penEnd=0, fx0=0, fy0=0;
+let strokes=[], cur=null, fpen=null, ftype='', restT=0, wipeT=0, holdT=0, held=null, due=false, fly=null, lastBox=null, lastAt=0, recent=[], over=null, overAt=0, lineFirst=false, penEnd=0, fx0=0, fy0=0;
 function layoutSheet(){
   document.body.classList.toggle('free',freely());
   document.body.classList.toggle('book',bookOpen);
   clearTimeout(restT);clearTimeout(wipeT);clearTimeout(holdT);
-  strokes=[];cur=null;fpen=null;held=null;note=null;lastBox=null;recent=[];over=null;
+  strokes=[];cur=null;fpen=null;held=null;fly=null;note=null;lastBox=null;recent=[];over=null;
   if(!freely()){sheet.width=sheet.height=0;drawTail();return}
   const r=$('home').getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2), z=page();
   $('book').style.setProperty('--pw',z.w+'px');$('book').style.setProperty('--ph',z.h+'px');
@@ -524,14 +546,38 @@ function trail(p,from,color){
 function drawSheet(){
   fc.clearRect(0,0,sheet.width,sheet.height);
   if(backOn&&back.width)fc.drawImage(back,0,0,innerWidth,innerHeight);
+  if(fly)drawFly();
   if(held)for(const p of held.ps)trail(p,0,BHAGWA);
   for(const p of strokes)trail(p,0,BHAGWA);
   if(cur)trail(cur,0,BHAGWA);
 }
-// A counted name stays where it was written until the top line is there, or the hand rests, or the next name begins
-const NO_LINE=1700, HAS_LINE=500;
-function release(){clearTimeout(holdT);if(!held)return;held=null;drawTail();drawSheet()}
-function hold(ms){clearTimeout(holdT);if(held)holdT=setTimeout(release,ms===undefined?(held.N.line?HAS_LINE:NO_LINE):ms)}
+// A counted name stays where it was written for one second after its last stroke. Then it glides to its place in the notebook
+const REST=1000, GLIDE=240;
+const away=k=>!!(held&&held.Ns.some(N=>N.i===k)||fly&&fly.L.some(o=>o.N.i===k)); // not in its row yet
+function hold(){clearTimeout(holdT);holdT=0;due=false;if(held)holdT=setTimeout(()=>{holdT=0;if(cur)due=true;else release()},REST)}
+function release(){
+  clearTimeout(holdT);holdT=0;due=false;if(!held)return;
+  const L=[],g=bookOpen&&!cur&&!matchMedia('(prefers-reduced-motion:reduce)').matches?grid():null;
+  if(g)for(const N of held.Ns){
+    const i=N.i-tailAt, m=tail[i], to=m&&i<g.n?placed(m,i,g):[];
+    if(to.length)L.push({N,ps:N.ps,a:boxOf(N.ps),b:boxOf(to),w:penWidth(g)});
+  }
+  held=null;fly=L.length?{L,t:performance.now()}:null;
+  drawTail();drawSheet();
+  if(fly)requestAnimationFrame(glide);
+}
+function glide(){if(!fly)return;if(performance.now()-fly.t>=GLIDE)land();else{drawSheet();requestAnimationFrame(glide)}}
+function land(){if(!fly)return;fly=null;drawTail();drawSheet()}
+function drawFly(){
+  let t=Math.min(1,(performance.now()-fly.t)/GLIDE);t=t*t*(3-2*t);
+  const mix=(a,b)=>a+(b-a)*t;
+  for(const {ps,a,b,w} of fly.L){
+    const kx=mix(1,b.w/Math.max(1,a.w)),ky=mix(1,b.h/Math.max(1,a.h)),x=mix(a.x,b.x),y=mix(a.y,b.y);
+    fc.lineWidth=mix(5,w);
+    for(const p of ps)trail(p.map(q=>[x+(q[0]-a.x)*kx,y+(q[1]-a.y)*ky]),0,BHAGWA);
+  }
+  fc.lineWidth=5;
+}
 function freeDown(e){
   const pencil=e.pointerType==='pen', now=performance.now();
   if(!pencil&&(now-penAt<2500||(fpen!==null&&!e.isPrimary)))return; // resting palm
@@ -541,6 +587,7 @@ function freeDown(e){
     cur=null;drawSheet();
   }
   if(note){if(pencil&&!note.pencil)note.p=[];noteUp()}
+  land();
   const r=$('home').getBoundingClientRect();fx0=r.left;fy0=r.top;
   const X=e.clientX-fx0,Y=e.clientY-fy0;
   if(bookOpen&&onPage(X,Y)){noteDown(e,X,Y);return}
@@ -549,12 +596,13 @@ function freeDown(e){
     const B=boxOf(strokes),q=B.h*.35;
     if(X>B.x+B.w+q||X<B.x-q||Y>B.y+B.h+q||Y<B.y-B.h)look(LIKELY);
   }
-  if(held){
-    clearTimeout(holdT);
-    const B=held.N.box; // far from the name: this is the next one
-    if(X<B.x-.5*B.h||X>Math.max(B.x+B.w,held.N.right||0)+.3*B.h||Y<B.y-1.2*B.h||Y>B.y+1.1*B.h)release();
+  if(held){ // the pen is back at the name: wait for it. Elsewhere it is the next name, and this one leaves in its own time
+    const B=reach(held.N);
+    if(X>B.x-.6*B.h&&X<B.x+B.w+.7*B.h&&Y>B.y-1.7*B.h&&Y<B.y+1.2*B.h){clearTimeout(holdT);holdT=0}
   }
-  fpen=e.pointerId;ftype=e.pointerType;cur=[[e.clientX-fx0,e.clientY-fy0]];cur.gap=now-penEnd;
+  land();
+  const far=held&&(()=>{const B=held.N.box;return X<B.x-.5*B.h||X>Math.max(B.x+B.w,held.N.right||0)+.3*B.h||Y<B.y-1.2*B.h||Y>B.y+1.1*B.h})();
+  fpen=e.pointerId;ftype=e.pointerType;cur=[[e.clientX-fx0,e.clientY-fy0]];cur.gap=now-penEnd;cur.far=far;
   try{$('home').setPointerCapture(fpen)}catch(x){}
   trail(cur,0,BHAGWA);
 }
@@ -568,28 +616,69 @@ $('home').addEventListener('pointermove',e=>{
   }
   if(cur.length>from)trail(cur,from,BHAGWA);
   if(held){ // a new र on the same spot: make room at once
-    const B=held.N.box,c=boxOf([cur]);
-    if(cur[0][0]<B.x+B.w*.35&&c.h>Math.max(10,B.h*.15)&&c.h>c.w*.5)release();
+    const B=reach(held.N),c=boxOf([cur]);
+    if(c.x+c.w/2<B.x+B.w*.4&&c.x+c.w>B.x&&c.y<B.y+B.h&&c.y+c.h>B.y&&c.h>Math.max(12,B.h*.35)&&!lineLike(cur))release();
   }
 });
 function freeUp(e){
   if(fpen===null||e.pointerId!==fpen)return;
   const p=cur;fpen=null;cur=null;penEnd=performance.now();
   if(!p)return;
-  const b=boxOf([p]), L=lastBox;
-  // the top line drawn after the name was already counted: belongs to that name
-  if(strokes.every(q=>q.late)&&isFlat(p)){
-    const y=b.y+b.h/2, now=performance.now();
-    // one long line may cover several names: each gets its own piece
-    const under=recent.filter((N,i)=>{const B=N.box;return !N.gone&&!recent.slice(i+1).some(M=>Math.abs(M.box.x+M.box.w/2-B.x-B.w/2)<B.w*.6&&Math.abs(M.box.y-B.y)<B.h*.8)&&!N.line&&now-N.at<25000&&y>B.y-B.h*.8&&y<B.y+B.h*.4&&Math.min(b.x+b.w,B.x+B.w)-Math.max(b.x,B.x)>B.w*.28});
-    if(under.length){
-      for(const N of under){topLine(N,p);keepName(N)}
-      if(held)held.ps.push(...strokes,p);
-      giveBack(strokes);strokes=[];drawSheet();hold(180);return;
+  p.ll=lineLike(p);
+  written(p);
+  if(held){if(due)release();else if(!holdT)hold()}
+}
+const reach=N=>boxOf(N.ps.length>N.tops.length?N.ps.filter(q=>!N.tops.includes(q)):N.ps); // the letters without their top line
+// a line over a name that is already counted, whether it still waits or has gone to its row: it belongs to that name
+const topped=N=>N.tops.length>0&&boxOf(N.tops).w>=reach(N).w*.45; // a real line, not a flat piece of म
+function crown(p,wide,bare){
+  if(!p.ll)return false;
+  const b=boxOf([p]), now=performance.now(), last=recent[recent.length-1];
+  let to=[];
+  recent.forEach((N,i)=>{
+    if(N.gone||now-N.touch>25000)return;
+    if(bare&&(topped(N)||N!==last))return;
+    if(topped(N)&&!N.loan&&(N.first||N!==last||strokes.length||!wide&&!(held&&held.N===N)))return; // it has its line. Another one is for the next name
+    const B=N.box; // a newer name on the same spot
+    if(recent.slice(i+1).some(M=>Math.abs(M.box.x+M.box.w/2-B.x-B.w/2)<B.w*.6&&Math.abs(M.box.y-B.y)<B.h*.8))return;
+    const F=reach(N), x0=Math.max(b.x,F.x), x1=Math.min(b.x+b.w,F.x+F.w), y=midY(p,x0,x1);
+    if(x1-x0<Math.min(b.w,F.w)*(wide?.05:.4)||y<F.y-F.h*(wide?2.2:1.4)||y>F.y+F.h*(wide?.7:.5))return;
+    if(!wide&&(b.w<F.w*.4||topped(N)&&!N.loan&&b.w<F.w*.5)&&y>F.y+F.h*.12)return; // a short piece lower down is part of a letter
+    if(i<recent.length-2&&b.w<F.w*1.6||N!==last&&b.w<F.w*1.6&&now-N.touch>8000)return; // only a long line reaches back to older names
+    // a name that has already left the screen: at once only if it is clearly a top line. Otherwise see first whether more letters follow
+    if(!wide&&!(held&&held.Ns.includes(N))&&(b.h>b.w*.45||b.w<F.w*.4||y>F.y+F.h*.15||b.x<F.x+F.w*.12&&b.w<F.w*.6))return;
+    if(!wide&&N.tops.length&&!N.loan&&b.w<F.w*.6){ // the other half of the line, or the line once more. Not the first bit of the next name
+      const T=boxOf(N.tops);
+      if(b.x<F.x+F.w*.15||Math.max(b.x-T.x-T.w,T.x-b.x-b.w)>F.h*.35||Math.abs(y-midY(N.tops[0]))>F.h*.4)return;
     }
+    to.push({N,F,d:Math.abs(y-F.y)/F.h,c:(x1-x0)/F.w});
+  });
+  to=to.filter(o=>!to.some(q=>q!==o&&q.d<o.d&&Math.min(q.F.x+q.F.w,o.F.x+o.F.w)-Math.max(q.F.x,o.F.x)>o.F.w*.4)); // names above each other: the nearest
+  if(to.length>1){const m=Math.max(...to.map(o=>o.c));to=to.filter(o=>o.c===m||o.c>.6)} // only touched by a neighbour's line
+  if(!to.length)return false;
+  const loose=strokes.length>1?strokes:strokes.filter(q=>!q.late);
+  if(loose.length){ // strokes in between: only if they are the end of this very name
+    const {N,F}=to[to.length-1];
+    if(now-N.touch>4000||b.w<F.w*.4||midY(p)>F.y+F.h*.25||loose.some(q=>{const o=boxOf([q]);return o.x<F.x+F.w*.25||o.x+o.w/2>F.x+F.w+F.h*.2||o.y>F.y+F.h*1.2||o.y+o.h<F.y-F.h*.5})||findName([...strokes,p]).z>=LIKELY)return false;
+    N.ps.push(...loose.filter(q=>!q.late));
   }
+  penEnd-=p.gap||0; // the letter after a line is not in the same go
+  const mine=held&&to.some(o=>held.Ns.includes(o.N));
+  if(mine)held.ps.push(...strokes,p);
+  giveBack(strokes);strokes=[];
+  for(const {N} of to){
+    if(N.loan){N.ps=N.ps.filter(q=>!N.tops.includes(q));N.tops=[];N.loan=N.first=false} // its own line replaces the piece of a long one
+    topLine(N,p);N.touch=now;keepName(N)}
+  if(mine)hold();
+  drawSheet();return true;
+}
+function written(p){
+  // a line still waiting to see what follows, over a name that has none, and now the next name begins: it was that name's line
+  if(strokes.length&&!p.ll&&!lineFirst&&Math.max(boxOf([p]).w,boxOf([p]).h)>=4&&strokes.every(q=>q.ll)){const q=strokes;strokes=[];strokes=q.filter(t=>!crown(t,true,true))}
+  const b=boxOf([p]), L=lastBox;
+  if(crown(p))return;
   // written in the same go, right at the name that is still waiting: simply a part of it
-  if(held&&!strokes.length&&!held.N.gone&&Math.max(b.w,b.h)>=4){
+  if(held&&!p.far&&!strokes.length&&!held.N.gone&&Math.max(b.w,b.h)>=4){
     const N=held.N,B=N.box,gap=p.gap,edge=b.x-Math.max(B.x+B.w,N.right||0), stem=b.h>B.h*.45&&b.w<b.h*.45;
     if(gap<Math.min(900,Math.max(180,N.beat*1.5))&&p[0][0]>B.x+B.w*.3&&b.y<B.y+B.h&&b.y+b.h>B.y-B.h*.2&&edge<B.h*(stem||gap<=N.beat*1.1?.6:.15)){
       N.ps.push(p);held.ps.push(p);N.box=boxOf(N.ps.filter(q=>!isFlat(q)||boxOf([q]).y>B.y+B.h*.3));lastBox=N.box;lastAt=performance.now();
@@ -599,14 +688,17 @@ function freeUp(e){
   // maybe the last bit of म, finished just after the name was counted. Or the start of a new name: the next strokes will tell
   const mx=b.x+b.w/2, my=b.y+b.h/2;
   if(L&&strokes.every(q=>q.late)&&performance.now()-lastAt<2500&&mx>L.x+L.w*.55&&mx<L.x+L.w+L.h*.7&&b.x>L.x+L.w*.35&&my>L.y-L.h*.5&&my<L.y+L.h*1.2){lastAt=performance.now();p.late=recent[recent.length-1]}
-  if(Math.max(b.w,b.h)<4){drawSheet();hold();return} // a stray dot
-  if(strokes.length>2&&!p.late&&!isFlat(p)){ // a new first letter, back at the left after a pause: the unclear name before it is finished
+  if(Math.max(b.w,b.h)<4){drawSheet();return} // a stray dot
+  if(strokes.length>2&&!p.late&&!p.ll){ // a new first letter, back at the left after a pause: the unclear name before it is finished
     const B=boxOf(strokes), at=(b.x+b.w/2-B.x)/B.w, beat=Math.max(...strokes.slice(1).map(q=>q.gap||0));
     if(b.h>B.h*.35&&(at<.45&&p.gap>beat||at<.75&&p.gap>beat*2.5+100))look(LIKELY);
   }
   strokes.push(p);
-  if(held&&!p.late)release();
-  if(!look(SURE))restT=setTimeout(()=>{if(strokes.every(q=>q.late)){if(held)held.ps.push(...strokes);giveBack(strokes);strokes=[];drawSheet();hold()}else if(!look(LIKELY))wipeT=setTimeout(()=>{strokes=[];drawSheet()},6000)},650);
+  if(held&&!p.late){ // the next name, written over this one: make room
+    const B=reach(held.N);
+    if(b.x<B.x+B.w&&b.x+b.w>B.x&&b.y<B.y+B.h&&b.y+b.h>B.y-B.h*.4)release();
+  }
+  if(!look(SURE))restT=setTimeout(()=>{if(strokes.every(q=>q.ll)){const q=strokes;strokes=[];strokes=q.filter(p=>!crown(p,true));if(!strokes.length)return}if(strokes.every(q=>q.late)){if(held)held.ps.push(...strokes);giveBack(strokes);strokes=[];drawSheet();hold()}else if(!look(LIKELY))wipeT=setTimeout(()=>{strokes=[];drawSheet()},6000)},650);
 }
 for(const t of ['pointerup','pointercancel','lostpointercapture'])$('home').addEventListener(t,freeUp);
 // a stroke between two names: does it belong to the one before (true) or to the new one? Distance decides, or else the shorter pause
@@ -622,28 +714,30 @@ function giveBack(ps){ // late strokes go to the name they finish
   for(const N of to)if(!N.gone)keepName(N);
 }
 function topLine(N,p){
-  const B=N.box, q=boxOf([p]).w<B.w*1.5?p:linePart(p,B.x-.2*B.h,B.x+B.w+.3*B.h);
-  if(q){N.ps.push(q);N.line=true}
+  const B=reach(N), q=boxOf([p]).w<B.w*1.5?p:linePart(p,B.x-.2*B.h,B.x+B.w+.3*B.h);
+  if(q){N.ps.push(q);N.tops.push(q)}
 }
 function newName(ps,day){ // a counted name goes into the notebook
-  const line=p=>isLine(p)||isFlat(p); let body=ps.filter(p=>!line(p));if(!body.length)body=ps.slice();
-  const N={ps:body,box:boxOf(body),d:day,at:performance.now(),line:false,beat:Math.max(0,...ps.slice(1).map(p=>p.gap||0))}, B=N.box;
+  const tl=lined(ps), line=(p,i)=>tl[i]||isFlat(p); let body=ps.filter((p,i)=>!line(p,i));if(!body.length)body=ps.slice();
+  const N={ps:body,box:boxOf(body),d:day,at:performance.now(),touch:performance.now(),tops:[],first:false,beat:Math.max(0,...ps.slice(1).filter((p,i)=>!line(p,i+1)).map(p=>p.gap||0))}, B=N.box;
   let long=null;
   const lines=[];
   for(const p of ps)if(!body.includes(p)){
     const o=boxOf([p]), y=o.y+o.h/2;
-    if((o.w<B.w*.6&&y>B.y+B.h*.35||o.w<B.w*.3&&y>B.y+B.h*.05)&&y<B.y+B.h*1.1&&o.x>B.x-.2*B.h&&o.x<B.x+B.w+B.h*.2)body.push(p); // a flat part of a letter
-    else if(y>B.y-B.h*.9&&y<B.y+B.h*.45)lines.push([Math.abs(y-B.y),p]);
+    if((o.w<B.w*.6&&y>B.y+B.h*.35||o.w<B.w*.4&&y>B.y+B.h*.12)&&y<B.y+B.h*1.1&&o.x>B.x-.2*B.h&&o.x<B.x+B.w+B.h*.2)body.push(p); // a flat part of a letter
+    else if(y>B.y-B.h*1.4&&y<B.y+B.h*.5)lines.push([Math.abs(y-B.y),p]);
   }
   lines.sort((a,b)=>a[0]-b[0]);
-  if(lines.length){ // one top line is enough: the nearest
-    const p=lines[0][1];topLine(N,p);
+  if(lines.length){ // the nearest one, and its other half if it was drawn in two pieces
+    const p=lines[0][1];N.first=p===ps[0];lineFirst=N.first;topLine(N,p);
+    const a=boxOf([p]);
+    for(const [,q] of lines.slice(1)){const o=boxOf([q]);if(Math.min(a.x+a.w,o.x+o.w)-Math.max(a.x,o.x)<o.w*.3&&o.x<B.x+B.w&&o.x+o.w>B.x)topLine(N,q)}
     if(Math.max(p[0][0],p[p.length-1][0])>B.x+B.w*1.8)long=p;
   }
   // a long line drawn first also belongs to the next names under it
-  if(!N.line&&over&&performance.now()-overAt<25000){
+  if(!N.tops.length&&over&&performance.now()-overAt<25000){
     const o=boxOf([over]),y=o.y+o.h/2;
-    if(y>B.y-B.h*.6&&y<B.y+B.h*.4&&Math.min(o.x+o.w,B.x+B.w)-Math.max(o.x,B.x)>B.w*.4){topLine(N,over);long=over}
+    if(y>B.y-B.h*.6&&y<B.y+B.h*.4&&Math.min(o.x+o.w,B.x+B.w)-Math.max(o.x,B.x)>B.w*.4){topLine(N,over);N.first=N.loan=true;long=over}
   }
   if(long){over=linePart(long,B.x+B.w*1.05,1e9);if(over)overAt=performance.now()}
   N.right=Math.max(...ps.filter(p=>!p.late&&boxOf([p]).w<B.w*.6).map(p=>{const o=boxOf([p]);return o.x+o.w}),0);
@@ -727,7 +821,7 @@ function pack(N){
     const q=thin(p.map(([x,y])=>[(x-N.box.x)*k,(y-N.box.y)*k]),4);
     s.push(q.length);for(const [x,y] of q)s.push(Math.max(-32000,Math.min(32000,Math.round(x))),Math.max(-32000,Math.min(32000,Math.round(y))));
   }
-  return {d:N.d,w:Math.round(N.box.w*k),s:Int16Array.from(s)};
+  return {d:N.d,w:Math.round(N.box.w*k),s:Int16Array.from(s),t:N.ps.map((p,i)=>N.tops.includes(p)?i:-1).filter(i=>i>=0)};
 }
 function keepName(N){ // new name, or the same one again after its last stroke arrived
   const r=pack(N);
@@ -762,12 +856,13 @@ const unpack=s=>{const o=[];for(let k=0;k<s.length;){const n=s[k++],p=[];for(let
 // A tilted name is set straight for the page: the letters are lifted or lowered along the line until they stand level,
 // and the top line is laid flat on them. What was written is kept as it is; only the drawing on the page is level
 const levelled=new WeakMap();
+const slope=p=>{let n=p.length,mx=0,my=0,a=0,b=0;for(const [x,y] of p){mx+=x/n;my+=y/n}for(const [x,y] of p){a+=(x-mx)*(y-my);b+=(x-mx)**2}return b?a/b:0};
 function level(m){
   let L=levelled.get(m);if(L)return L;
   const all=unpack(m.s).filter(p=>p.length), B0=boxOf(all), tops=[];
-  let body=all.filter(p=>{
+  let body=all.filter((p,i)=>{
     const b=boxOf([p]);
-    const top=p.length>1&&b.w>B0.w*.25&&b.h<b.w*.55&&Math.abs(p[p.length-1][0]-p[0][0])>b.w*.85&&b.y+b.h/2<B0.y+B0.h*.45&&Math.hypot(b.w,b.h)>.9*p.reduce((l,q,i)=>i?l+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
+    const top=m.t&&m.t.length?m.t.includes(i):p.length>1&&b.w>B0.w*.25&&b.h<b.w*.55&&Math.abs(p[p.length-1][0]-p[0][0])>b.w*.85&&b.y+b.h/2<B0.y+B0.h*.45&&Math.hypot(b.w,b.h)>.9*p.reduce((l,q,i)=>i?l+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
     if(top)tops.push(p);return !top;
   });
   if(!body.length){body=all;tops.length=0}
@@ -782,10 +877,10 @@ function level(m){
   s=Math.max(-.8,Math.min(.8,s));
   const flat=body.map(p=>p.map(([x,y])=>[x,y-s*x])), c=boxOf(flat);
   for(const p of tops){
-    const a=p[0],z=p[p.length-1],k=(z[1]-a[1])/((z[0]-a[0])||1), b=boxOf([p]);
+    const a=p[0], b=boxOf([p]), k=slope(p);
     let head=1/0;for(const q of flat)for(const [x,y] of q)if(x>=b.x-20&&x<=b.x+b.w+20&&y<head)head=y;
     if(head===1/0)head=c.y;
-    const q=p.map(([x,y])=>[x,y-k*(x-a[0])]);const m0=q.reduce((v,t)=>v+t[1],0)/q.length;
+    const q=p.map(([x,y])=>[x,y-k*(x-a[0])]);const m0=q.map(t=>t[1]).sort((u,v)=>u-v)[q.length>>1];
     flat.push(q.map(([x,y])=>[x,y-m0+head]));
   }
   const f=boxOf(flat);
@@ -859,7 +954,7 @@ function wipe(path){ // rub out whatever lies under the eraser
   let any=false;
   for(let i=0;i<g.n;i++){
     const k=tailAt+i, m=tail[i];
-    if(m&&m.s.length&&!(held&&held.Ns.some(N=>N.i===k))){
+    if(m&&m.s.length&&!away(k)){
       const r=rub(placed(m,i,g));
       if(r){ // from now on this name is ink like any other
         before(k);any=true;for(const N of recent)if(N.i===k)N.gone=true;
@@ -917,7 +1012,7 @@ function drawTail(){
   const x=back.getContext('2d'),d=sheet.width/innerWidth;
   if(back.width!==sheet.width||back.height!==sheet.height){back.width=sheet.width;back.height=sheet.height}
   x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,innerWidth,innerHeight);
-  drawPage(x,grid(),tail.map((m,i)=>held&&held.Ns.some(N=>N.i===tailAt+i)?null:m));
+  drawPage(x,grid(),tail.map((m,i)=>away(tailAt+i)?null:m));
 }
 // one page of the open notebook. It is also the page to write on
 let bookPage=0, lastPage=0;
@@ -931,13 +1026,13 @@ async function loadPage(p){
   if(v0!==inkV)return void showPage(p); // something was written meanwhile: read again
   tail=T;inks=new Map(K.map((k,i)=>[k,V[i]]));
   drawTail();drawSheet();
-  const L=tail, a=L.length?nice(L[0].d):'', b=L.length?nice(L[L.length-1].d):'';
-  $('bDay').textContent=!L.length?'Write राम on the black side':a===b?a:a+' – '+b;
+  const L=tail;showTop();
   $('bNo').textContent='Page '+fmt(bookPage+1)+' of '+fmt(lastPage+1)+' · '+fmt(bookN)+(bookN===1?' name':' names');
   $('bR').max=lastPage;$('bR').value=bookPage;$('bR').style.visibility=lastPage>0?'':'hidden';
   $('bPrev').disabled=bookPage===0;$('bNext').disabled=bookPage>=lastPage;
   $('bDel').style.visibility=L.length&&bookN>tailAt&&bookN<=tailAt+g.n?'':'hidden';
 }
+function showTop(){const L=tail,a=L.length?nice(L[0].d):'',b=L.length?nice(L[L.length-1].d):'';$('bDay').textContent=pdfNote||(!L.length?'Write राम on the black side':a===b?a:a+' – '+b)}
 let turn=0;
 const showPage=p=>{const me=++turn;return inBook(()=>{if(me===turn)return loadPage(p)})}; // when turning fast, only the last page asked for
 function openBook(){
@@ -1025,6 +1120,68 @@ twoStep($('undoB'),'Remove',check=>{
   if(can>0){addCount(d,-can);changed()}
   $('undoN').value='';
 });
+// ---------- the whole notebook as a PDF, made on this device ----------
+let pdfFile=null, pdfBusy=false, pdfNote='', pdfMark='';
+function pdfSay(t){pdfNote=t;$('pdfT').textContent=t;$('pdfB').textContent=pdfFile?'Save to Files':'Save as PDF';$('bPdf').setAttribute('aria-pressed',String(!!pdfFile));if(bookOpen)showTop()}
+async function squeeze(bytes){ // compressed where the browser can do it
+  if(typeof CompressionStream==='undefined')return null;
+  try{return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())}catch(e){return null}
+}
+async function makePdf(){
+  const g0=grid(), up=page().side||innerWidth<700, W=up?595:842, H=up?842:595; // A4, with the same lines and pages as on the screen
+  const g={W,H,top:54,side:28,per:g0.per,rows:g0.rows,n:g0.n};g.cw=(W-56)/g.per;g.rh=(H-54-40)/g.rows;
+  const enc=new TextEncoder(), parts=[], at=[];let size=0;
+  const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);size+=b.length};
+  const obj=(i,x)=>{at[i]=size;add(i+' 0 obj\n');for(const y of [].concat(x))add(y);add('\nendobj\n')};
+  const f=v=>String(Math.round(v*10)/10), Y=v=>f(H-v), plain=t=>t.replace(/[^\x20-\x7e]/g,'-').replace(/[\\()]/g,'\\$&');
+  let last=0;await inBook(async()=>{const far=await asked(bookStore('readonly','ink').openKeyCursor(null,'prev'));last=Math.max(bookN,far?far.key+1:0)});
+  if(!last)return null;
+  const pages=Math.ceil(last/g.n), today=plain(nice(dayKey(Date.now())));
+  add('%PDF-1.4\n%');add(new Uint8Array([226,227,207,211]));add('\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');obj(3,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>');
+  for(let p=0;p<pages;p++){
+    let T=[],K=[],V=[];
+    await inBook(async()=>{const R=IDBKeyRange.bound(p*g.n,p*g.n+g.n-1),st=bookStore('readonly'),ik=st.transaction.objectStore('ink');[T,K,V]=await Promise.all([asked(st.getAll(R)),asked(ik.getAllKeys(R)),asked(ik.getAll(R))])});
+    let c='.8 G .5 w\n';
+    for(let r=0;r<=g.rows;r++){const y=Y(g.top+r*g.rh);c+=`${g.side} ${y} m ${W-g.side} ${y} l\n`}
+    c+=`S\n1 .478 0 RG 1 J 1 j ${f(Math.max(1.2,g.rh*.032))} w\n`;
+    const put=q=>{q.forEach(([x,y],j)=>{c+=f(x)+' '+Y(y)+(j?' l ':' m ')});if(q.length===1)c+=f(q[0][0]+.1)+' '+Y(q[0][1])+' l ';c+='S\n'};
+    T.forEach((m,i)=>placed(m,i,g).forEach(put));
+    K.forEach((k,j)=>V[j].forEach(q=>put(fromInk(q,k-p*g.n,g))));
+    const no=`Page ${p+1} of ${pages}`;
+    c+=`.45 g BT /F 9 Tf 1 0 0 1 ${W-g.side-today.length*4.35} ${H-34} Tm (${today}) Tj ET\nBT /F 8 Tf 1 0 0 1 ${f(W/2-no.length*2)} 20 Tm (${no}) Tj ET\n`;
+    const raw=enc.encode(c), z=await squeeze(raw), b=z||raw;
+    obj(5+2*p,[`<</Length ${b.length}${z?'/Filter/FlateDecode':''}>>\nstream\n`,b,'\nendstream']);
+    obj(4+2*p,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F 3 0 R>>>>/Contents ${5+2*p} 0 R>>`);
+    if(p%8===7){pdfSay('Making the PDF… '+Math.floor((p+1)*100/pages)+'%');await new Promise(q=>setTimeout(q))} // writing stays possible meanwhile
+  }
+  obj(2,`<</Type/Pages/Count ${pages}/Kids[${Array.from({length:pages},(_,p)=>4+2*p+' 0 R').join(' ')}]>>`);
+  const n=4+2*pages, x=size;
+  add(`xref\n0 ${n}\n0000000000 65535 f \n`);for(let i=1;i<n;i++)add(String(at[i]).padStart(10,'0')+' 00000 n \n');
+  add(`trailer\n<</Size ${n}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`);
+  return new File(parts,'JSR '+dayKey(Date.now())+'.pdf',{type:'application/pdf'});
+}
+async function savePdf(){
+  if(pdfBusy)return;
+  pdfBusy=true;
+  try{
+    const now=bookN+':'+inkV;if(pdfFile&&pdfMark!==now)pdfFile=null; // something was written since
+    if(!pdfFile){
+      pdfSay('Making the PDF…');
+      const f=await makePdf();
+      if(!f){pdfSay('The notebook is empty.');return}
+      pdfFile=f;pdfMark=now;
+    }
+    const f=pdfFile;
+    if(navigator.canShare&&navigator.canShare({files:[f]})){
+      try{await navigator.share({files:[f]})}
+      catch(e){if(e.name==='AbortError'){pdfFile=null;pdfSay('');return}pdfSay('PDF ready. Tap once more to save');return} // a big notebook takes longer than one tap is valid for
+    }else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+    pdfFile=null;pdfSay('');
+  }catch(e){pdfFile=null;pdfSay('The PDF could not be made. Please try again.')}
+  finally{pdfBusy=false}
+}
+$('pdfB').addEventListener('click',savePdf);$('bPdf').addEventListener('click',savePdf);
 twoStep($('emptyB'),'Empty',check=>{
   if(check)return;
   inBook(async()=>{const st=bookStore('readwrite'),end=settled(st.transaction);st.clear();st.transaction.objectStore('ink').clear();await end;bookN=0;tail=[];inks=new Map();undos=[];tailAt=0;recent=[];renderSet()});
@@ -1090,7 +1247,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 14';
+$('sync').textContent='Saved on this device only. Works offline. Version 15';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
