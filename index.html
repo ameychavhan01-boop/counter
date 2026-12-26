@@ -29,9 +29,10 @@ body.free #pad{display:none}
 body.free #sheet{display:block}
 #bookB{display:none;bottom:max(14px,env(safe-area-inset-bottom));left:max(14px,env(safe-area-inset-left))}
 body.free #bookB{display:grid}
-#book{position:fixed;inset:0;background:#000;display:none;touch-action:none}
+#book{position:fixed;inset:0;display:none;pointer-events:none}
+#book button,#book input{pointer-events:auto}
+body.book #num,body.book #menu,body.book #bookB{display:none}
 #book.open{display:block}
-#leaf{position:absolute;inset:0;width:100%;height:100%}
 .bt,.bb{position:absolute;left:0;right:0;display:flex;align-items:center;gap:10px;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));color:#999;font-size:14px}
 .bt{top:max(14px,env(safe-area-inset-top));height:48px}
 .bb{bottom:max(12px,env(safe-area-inset-bottom));height:52px}
@@ -107,13 +108,13 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
   <div class="size"><span>Name size</span><input id="nameR" type="range" min="10" max="100" step="2" value="70" aria-label="Name size" style="flex:1;height:44px;accent-color:#ff7a00"><span id="nameP" style="min-width:3em;text-align:right">70%</span></div>
   <p class="note">Each completed name adds 1. The top line is optional.</p>
   <div class="tog"><span>Write राम freely, anywhere</span><button class="sw" id="fr" role="switch" aria-checked="false" aria-label="Write राम freely, anywhere"></button></div>
-  <p class="note">No outline. Write राम in your own handwriting, any size, anywhere on the screen. When it is recognised it turns orange, adds 1 and disappears. The top line is optional.</p>
+  <p class="note">No outline. Write राम in your own handwriting, any size, anywhere on the screen. When it is recognised it adds 1 and disappears. The top line is optional.</p>
   <p class="note">Tapping and auto count are off while you write.</p>
 
   <h2>Notebook</h2>
   <div class="row"><button class="btn" id="openB" type="button">Open notebook</button><span class="note" id="bookT" style="margin:0" aria-live="polite"></span></div>
-  <p class="note">Each name you write freely is also kept here in your own handwriting, resized to fit the next space on the line. It stays on this device only.</p>
-  <div class="tog" style="margin-top:12px"><span>Show the ruled page while I write</span><button class="sw" id="pg" role="switch" aria-checked="false" aria-label="Show the ruled page while I write"></button></div>
+  <p class="note">Write राम anywhere on the open page, at any size. It moves to the next space on the line in your own handwriting and adds 1. Names written on the blank screen are kept here too. The notebook stays on this device only.</p>
+
   <div class="size"><span>Names in one line</span><input id="perR" type="range" min="3" max="12" step="1" value="6" aria-label="Names in one line" style="flex:1;height:44px;accent-color:#fff"><span id="perP" style="min-width:2em;text-align:right">6</span></div>
 
   <h2>Counts added by one tap</h2>
@@ -149,7 +150,6 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 </section>
 
 <section id="book" aria-label="Notebook">
- <canvas id="leaf" role="img" aria-label="Page of handwritten names"></canvas>
  <div class="bt"><span id="bDay"></span><button id="bDel" type="button">Remove last name</button><button class="bi" id="bClose" type="button" aria-label="Close the notebook">&times;</button></div>
  <div class="bb"><button class="bi" id="bPrev" type="button" aria-label="Page before">&lsaquo;</button><input id="bR" type="range" min="0" max="0" value="0" aria-label="Page"><span id="bNo"></span><button class="bi" id="bNext" type="button" aria-label="Next page">&rsaquo;</button></div>
 </section>
@@ -180,8 +180,10 @@ const life=()=>S.base.v+sumAll();
 const today=()=>{const d=dayKey(Date.now());let s=0;for(const r of Object.values(S.days))if(r.d===d)s+=Number(r.n)||0;return s};
 
 // ---------- home ----------
+const BHAGWA='#ff7a00'; // every written name, in every mode
 const num=$('num');
-const writing=()=>!!(S.cfg.write||S.cfg.free);
+const freely=()=>!!(S.cfg.free||bookOpen), writing=()=>!!(S.cfg.write||freely());
+let bookOpen=false;
 const STEPS=[1,2,3,5,10,11,21,108];
 const tapStep=()=>{const n=Math.floor(Number(S.cfg.step));return n>=1&&n<=10000?n:1};
 const fitSize=(len,w)=>Math.max(12,Math.min(S.cfg.size||64,w*0.92/(len*0.55)));
@@ -206,12 +208,12 @@ function render(){
   num.style.fontSize=(writing()?26:fitSize(t.length,innerWidth))+'px';
   if(setOpen)renderSet();
 }
-addEventListener('resize',()=>{render();layoutPad();layoutSheet();if(bookOpen)showPage(bookPage)});
+addEventListener('resize',()=>{render();layoutPad();layoutSheet()});
 
 function tap(e){
   if(setOpen||e.target.closest('button'))return;
   if(e.cancelable)e.preventDefault();
-  if(S.cfg.free){freeDown(e);return}
+  if(freely()){freeDown(e);return}
   if(S.cfg.write){penDown(e);return}
   if(S.auto.on){stopAuto();return}
   addCount(dayKey(Date.now()),tapStep());
@@ -301,7 +303,7 @@ function layoutPad(){
   // thin light outline: stroke, then cut out the inside so no inner joins show
   rc.strokeStyle='rgba(255,255,255,.6)';rc.lineWidth=3/U;rc.lineJoin='round';rc.stroke(SHAPE);
   rc.globalCompositeOperation='destination-out';rc.fill(SHAPE);
-  pc.fillStyle=pc.strokeStyle='#ff7a00';pc.lineWidth=BRUSH*2;pc.lineCap=pc.lineJoin='round';
+  pc.fillStyle=pc.strokeStyle=BHAGWA;pc.lineWidth=BRUSH*2;pc.lineCap=pc.lineJoin='round';
   pc.save();
   ready=true;
   drawPad();
@@ -492,14 +494,15 @@ const SURE=.3, LIKELY=-1.8; // sure: count at once. likely: count when the hand 
 const sheet=$('sheet'), fc=sheet.getContext('2d');
 let strokes=[], cur=null, fpen=null, ftype='', restT=0, wipeT=0, flashT=0, flash=null, lastBox=null, lastAt=0, recent=[], over=null, overAt=0, fx0=0, fy0=0;
 function layoutSheet(){
-  document.body.classList.toggle('free',!!S.cfg.free);
+  document.body.classList.toggle('free',freely());
+  document.body.classList.toggle('book',bookOpen);
   clearTimeout(restT);clearTimeout(wipeT);clearTimeout(flashT);
   strokes=[];cur=null;fpen=null;flash=null;lastBox=null;recent=[];over=null;
-  if(!S.cfg.free){sheet.width=sheet.height=0;loadTail();return}
+  if(!freely()){sheet.width=sheet.height=0;drawTail();return}
   const r=$('home').getBoundingClientRect(), d=Math.min(devicePixelRatio||1,2);
   sheet.width=Math.round(r.width*d);sheet.height=Math.round(r.height*d);
   fc.setTransform(d,0,0,d,0,0);fc.lineCap=fc.lineJoin='round';fc.lineWidth=5;
-  loadTail();
+  if(bookOpen)showPage(bookPage===lastPage?1e9:Math.floor(tailAt/grid().n));else drawTail();
 }
 function trail(p,from,color){
   fc.strokeStyle=color;fc.beginPath();fc.moveTo(p[Math.max(0,from-1)][0],p[Math.max(0,from-1)][1]);
@@ -509,9 +512,9 @@ function trail(p,from,color){
 function drawSheet(){
   fc.clearRect(0,0,sheet.width,sheet.height);
   if(backOn&&back.width)fc.drawImage(back,0,0,innerWidth,innerHeight);
-  if(flash)for(const p of flash)trail(p,0,'#ff7a00');
-  for(const p of strokes)trail(p,0,'#e8e8e8');
-  if(cur)trail(cur,0,'#e8e8e8');
+  if(flash)for(const p of flash)trail(p,0,BHAGWA);
+  for(const p of strokes)trail(p,0,BHAGWA);
+  if(cur)trail(cur,0,BHAGWA);
 }
 function freeDown(e){
   const pencil=e.pointerType==='pen', now=performance.now();
@@ -525,7 +528,7 @@ function freeDown(e){
   const r=$('home').getBoundingClientRect();fx0=r.left;fy0=r.top;
   fpen=e.pointerId;ftype=e.pointerType;cur=[[e.clientX-fx0,e.clientY-fy0]];
   try{$('home').setPointerCapture(fpen)}catch(x){}
-  trail(cur,0,'#e8e8e8');
+  trail(cur,0,BHAGWA);
 }
 $('home').addEventListener('pointermove',e=>{
   if(fpen===null||e.pointerId!==fpen||!cur)return;
@@ -535,7 +538,7 @@ $('home').addEventListener('pointermove',e=>{
     const q=[x.clientX-fx0,x.clientY-fy0], o=cur[cur.length-1];
     if(Math.hypot(q[0]-o[0],q[1]-o[1])>=1)cur.push(q);
   }
-  if(cur.length>from)trail(cur,from,'#e8e8e8');
+  if(cur.length>from)trail(cur,from,BHAGWA);
 });
 function freeUp(e){
   if(fpen===null||e.pointerId!==fpen)return;
@@ -551,7 +554,7 @@ function freeUp(e){
   }
   // maybe the last bit of म, finished just after the name was counted. Or the start of a new name: the next strokes will tell
   const mx=b.x+b.w/2, my=b.y+b.h/2;
-  if(L&&strokes.every(q=>q.late)&&performance.now()-lastAt<1200&&mx>L.x+L.w*.55&&mx<L.x+L.w*1.08&&b.x>L.x+L.w*.35&&my>L.y-L.h*.2&&my<L.y+L.h*1.2){lastAt=performance.now();p.late=recent[recent.length-1]}
+  if(L&&strokes.every(q=>q.late)&&performance.now()-lastAt<2500&&mx>L.x+L.w*.55&&mx<L.x+L.w*1.08&&b.x>L.x+L.w*.35&&my>L.y-L.h*.2&&my<L.y+L.h*1.2){lastAt=performance.now();p.late=recent[recent.length-1]}
   if(Math.max(b.w,b.h)<4){drawSheet();return} // a stray dot
   strokes.push(p);
   if(!look(SURE))restT=setTimeout(()=>{if(strokes.every(q=>q.late)){giveBack(strokes);strokes=[];drawSheet()}else if(!look(LIKELY))wipeT=setTimeout(()=>{strokes=[];drawSheet()},6000)},650);
@@ -667,11 +670,7 @@ function keepName(N){ // new name, or the same one again after its last stroke a
     st.put(r,i);await end;
     if(N.i===undefined){N.i=i;if(i===0&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}
     bookN=Math.max(bookN,N.i+1);bookNote='';
-    if(S.cfg.page&&S.cfg.free){
-      const g=grid(), at=Math.floor(N.i/g.n)*g.n;
-      if(at!==tailAt){tail=[];tailAt=at}
-      tail[N.i-tailAt]=r;drawTail();drawSheet();
-    }
+    if(bookOpen)await loadPage(1e9); // writing always continues on the last page
   });
 }
 const perLine=()=>Math.min(12,Math.max(3,Math.round(Number(S.cfg.per)||6)));
@@ -681,11 +680,11 @@ function grid(){ // the same page for reading and for writing on
   const rows=Math.max(1,Math.floor((H-top-bot)/(cw*.64))), rh=(H-top-bot)/rows;
   return {W,H,top,side,per,cw,rows,rh,n:per*rows};
 }
-function drawPage(x,g,list,newest){
+function drawPage(x,g,list){
   x.lineWidth=1;x.strokeStyle='rgba(255,255,255,.2)';x.beginPath();
   for(let r=0;r<=g.rows;r++){const y=Math.round(g.top+r*g.rh)+.5;x.moveTo(0,y);x.lineTo(g.W,y)}
   x.stroke();
-  x.lineCap=x.lineJoin='round';x.lineWidth=Math.max(1.3,g.rh*.034);x.strokeStyle=newest===undefined?'#ececec':'#8d8d8d';
+  x.lineCap=x.lineJoin='round';x.lineWidth=Math.max(1.3,g.rh*.034);x.strokeStyle=BHAGWA;
   list.forEach((m,i)=>{
     if(!m||i>=g.n)return;
     // the size fits the line; the shape stays exactly as written
@@ -700,49 +699,43 @@ function drawPage(x,g,list,newest){
 // the page behind the writing, ready-made as one picture so writing stays smooth
 const back=document.createElement('canvas');let backOn=false;
 function drawTail(){
-  backOn=!!(S.cfg.page&&S.cfg.free&&sheet.width);
+  backOn=!!(bookOpen&&sheet.width);
   if(!backOn){back.width=back.height=0;return}
   back.width=sheet.width;back.height=sheet.height;
   const x=back.getContext('2d'),d=sheet.width/innerWidth;x.setTransform(d,0,0,d,0,0);
-  drawPage(x,grid(),tail,true);
+  drawPage(x,grid(),tail);
 }
-function loadTail(){
-  drawTail();if(!backOn){tail=[];return}
-  inBook(async()=>{
-    const g=grid();tailAt=Math.floor(Math.max(0,bookN-1)/g.n)*g.n;
-    tail=await asked(bookStore('readonly').getAll(IDBKeyRange.bound(tailAt,tailAt+g.n-1)));
-    drawTail();drawSheet();
-  });
+// one page of the open notebook. It is also the page to write on
+let bookPage=0, lastPage=0;
+async function loadPage(p){
+  if(!bookOpen)return;
+  const g=grid();
+  lastPage=Math.max(0,Math.ceil(bookN/g.n)-1);bookPage=Math.max(0,Math.min(lastPage,p));tailAt=bookPage*g.n;
+  tail=await asked(bookStore('readonly').getAll(IDBKeyRange.bound(tailAt,tailAt+g.n-1)));
+  if(!bookOpen)return;
+  flash=null;drawTail();drawSheet();
+  const L=tail, a=L.length?nice(L[0].d):'', b=L.length?nice(L[L.length-1].d):'';
+  $('bDay').textContent=!L.length?'Write राम anywhere on this page':a===b?a:a+' – '+b;
+  $('bNo').textContent='Page '+fmt(bookPage+1)+' of '+fmt(lastPage+1)+' · '+fmt(bookN)+(bookN===1?' name':' names');
+  $('bR').max=lastPage;$('bR').value=bookPage;$('bR').style.visibility=lastPage>0?'':'hidden';
+  $('bPrev').disabled=bookPage===0;$('bNext').disabled=bookPage>=lastPage;
+  $('bDel').style.visibility=L.length&&bookPage===lastPage?'':'hidden';
 }
-// reading
-let bookOpen=false, bookPage=0, bookDraw=0;
-const leaf=$('leaf');
-const bookPages=()=>Math.max(1,Math.ceil(bookN/grid().n));
-function showPage(p){
-  const g=grid(), me=++bookDraw;
-  return inBook(async()=>{
-    if(!bookOpen||me!==bookDraw)return;
-    const all=bookPages();bookPage=Math.max(0,Math.min(all-1,p));
-    const at=bookPage*g.n, L=await asked(bookStore('readonly').getAll(IDBKeyRange.bound(at,at+g.n-1)));
-    if(!bookOpen||me!==bookDraw)return;
-    const d=Math.min(devicePixelRatio||1,2), x=leaf.getContext('2d');
-    leaf.width=Math.round(g.W*d);leaf.height=Math.round(g.H*d);x.setTransform(d,0,0,d,0,0);
-    drawPage(x,g,L);
-    const a=L.length?nice(L[0].d):'', b=L.length?nice(L[L.length-1].d):'';
-    $('bDay').textContent=!L.length?'Nothing written yet':a===b?a:a+' – '+b;
-    $('bNo').textContent='Page '+fmt(bookPage+1)+' of '+fmt(all)+' · '+fmt(bookN)+(bookN===1?' name':' names');
-    $('bR').max=all-1;$('bR').value=bookPage;$('bR').style.visibility=all>1?'':'hidden';
-    $('bPrev').disabled=bookPage===0;$('bNext').disabled=bookPage>=all-1;
-    $('bDel').style.visibility=L.length&&bookPage===all-1?'':'hidden';
-  });
-}
+let turn=0;
+const showPage=p=>{const me=++turn;return inBook(()=>{if(me===turn)return loadPage(p)})}; // when turning fast, only the last page asked for
 function openBook(){
-  bookOpen=true;$('book').classList.add('open');
-  if(bookBad){$('bDay').textContent='This browser does not allow the notebook to be saved.';return}
-  inBook(async()=>{bookN=await asked(bookStore('readonly').count())});
-  inBook(()=>{showPage(bookPages()-1)});
+  if(S.auto.on)stopAuto();
+  setOpen=false;$('set').classList.remove('open');
+  bookOpen=true;bookPage=lastPage=0;$('book').classList.add('open');
+  S.cfg={...S.cfg,book:true};saveLocal(); // the app opens in the notebook next time too
+  pen=null;clearPad();render();layoutPad();layoutSheet();
+  inBook(async()=>{bookN=await asked(bookStore('readonly').count());await loadPage(1e9)}).then(()=>{if(bookBad)$('bDay').textContent='This browser does not allow the notebook to be saved.'});
 }
-function closeBook(){bookOpen=false;$('book').classList.remove('open');leaf.width=leaf.height=0;loadTail();if(setOpen)renderSet()}
+function closeBook(){
+  bookOpen=false;$('book').classList.remove('open');
+  S.cfg={...S.cfg,book:false};saveLocal();
+  render();layoutPad();layoutSheet();
+}
 $('bookB').addEventListener('click',openBook);
 $('openB').addEventListener('click',openBook);
 $('bClose').addEventListener('click',closeBook);
@@ -750,14 +743,6 @@ $('bPrev').addEventListener('click',()=>showPage(bookPage-1));
 $('bNext').addEventListener('click',()=>showPage(bookPage+1));
 $('bR').addEventListener('input',e=>showPage(Number(e.target.value)));
 addEventListener('keydown',e=>{if(!bookOpen||e.target===$('bR'))return;if(e.key==='ArrowRight')showPage(bookPage+1);if(e.key==='ArrowLeft')showPage(bookPage-1);if(e.key==='Escape')closeBook()});
-let sw0=null;
-leaf.addEventListener('pointerdown',e=>{if(e.isPrimary){sw0=[e.clientX,e.clientY];try{leaf.setPointerCapture(e.pointerId)}catch(x){}}});
-leaf.addEventListener('pointerup',e=>{
-  if(!sw0||!e.isPrimary)return;
-  const dx=e.clientX-sw0[0],dy=e.clientY-sw0[1];sw0=null;
-  if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3)showPage(bookPage+(dx<0?1:-1));
-});
-leaf.addEventListener('pointercancel',()=>{sw0=null});
 
 // ---------- settings page ----------
 let setOpen=false;
@@ -792,9 +777,8 @@ $('fr').addEventListener('click',()=>{
   S.cfg={...S.cfg,free:!S.cfg.free,write:false,t:Date.now()};
   pen=null;clearPad();changed();layoutPad();layoutSheet();
 });
-$('pg').addEventListener('click',()=>{S.cfg={...S.cfg,page:!S.cfg.page,t:Date.now()};changed();loadTail()});
+
 $('perR').addEventListener('input',e=>{S.cfg={...S.cfg,per:Number(e.target.value),t:Date.now()};changed()});
-$('perR').addEventListener('change',()=>loadTail());
 $('nameR').addEventListener('input',e=>{
   S.cfg={...S.cfg,name:Number(e.target.value),t:Date.now()};changed();layoutPad();
 });
@@ -826,7 +810,7 @@ twoStep($('undoB'),'Remove',check=>{
 twoStep($('emptyB'),'Empty',check=>{
   if(!bookN)return false;
   if(check)return;
-  inBook(async()=>{await asked(bookStore('readwrite').clear());bookN=0;tail=[];tailAt=0;recent=[];loadTail();renderSet()});
+  inBook(async()=>{await asked(bookStore('readwrite').clear());bookN=0;tail=[];tailAt=0;recent=[];renderSet()});
 });
 twoStep($('bDel'),'Remove last name',check=>{
   if(!bookN)return false;
@@ -835,7 +819,7 @@ twoStep($('bDel'),'Remove last name',check=>{
     const st=bookStore('readwrite'), end=settled(st.transaction), n=await asked(st.count());if(!n)return;
     const m=await asked(st.get(n-1));st.delete(n-1);await end;bookN=n-1;recent=[];
     const r=S.days[own(m.d)];if(r&&r.n>0){addCount(m.d,-1);changed()} // its count goes too
-    showPage(bookPages()-1);
+    await loadPage(1e9);
   });
 });
 twoStep($('fixB'),'Set total',check=>{
@@ -870,7 +854,6 @@ function renderSet(){
   $('wake').setAttribute('aria-checked',String(!!S.cfg.wake));
   $('wr').setAttribute('aria-checked',String(!!S.cfg.write));
   $('fr').setAttribute('aria-checked',String(!!S.cfg.free));
-  $('pg').setAttribute('aria-checked',String(!!S.cfg.page));
   $('perR').value=perLine();$('perP').textContent=perLine();
   $('bookT').textContent=bookBad?'This browser does not allow the notebook to be saved.':bookNote||fmt(bookN)+(bookN===1?' name':' names')+' saved';
   $('nameR').value=nameSize();$('nameP').textContent=nameSize()+'%';
@@ -890,13 +873,14 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 12';
+$('sync').textContent='Saved on this device only. Works offline. Version 13';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
 // ---------- start ----------
 render();
 layoutPad();layoutSheet();
+if(S.cfg.book)openBook();
 if(S.auto.on){catchUp();runAuto()}
 }
 </script>
