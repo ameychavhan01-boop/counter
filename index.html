@@ -84,7 +84,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
 
   <h2>Writing mode</h2>
   <div class="tog"><span>Write राम with your finger to count</span><button class="sw" id="wr" role="switch" aria-checked="false" aria-label="Writing mode"></button></div>
-  <div class="size"><span>Name size</span><input id="nameR" type="range" min="30" max="100" step="5" value="70" aria-label="Name size" style="flex:1;height:44px;accent-color:#ff7a00"><span id="nameP" style="min-width:3em;text-align:right">70%</span></div>
+  <div class="size"><span>Name size</span><input id="nameR" type="range" min="10" max="100" step="2" value="70" aria-label="Name size" style="flex:1;height:44px;accent-color:#ff7a00"><span id="nameP" style="min-width:3em;text-align:right">70%</span></div>
   <p class="note">Each completed name adds 1. The top line is optional. Tapping and auto count are off in this mode.</p>
 
   <h2>Counts added by one tap</h2>
@@ -245,7 +245,7 @@ const LINES=[
   }
   return {p,on:new Uint8Array(p.length),n:0,at:-1};
 });
-const nameSize=()=>Math.min(100,Math.max(30,Number(S.cfg.name)||70));
+const nameSize=()=>Math.min(100,Math.max(10,Number(S.cfg.name)||70));
 function layoutPad(){
   document.body.classList.toggle('write',!!S.cfg.write);
   if(!S.cfg.write)return;
@@ -296,9 +296,15 @@ function lineTo(e){
   last=[x,y];
   for(let k=1;k<=n;k++){
     const px=a+(x-a)*k/n, py=b+(y-b)*k/n;
-    for(const l of LINES){
-      let m=REACH*REACH, at=-1;
+    const near=LINES.map(l=>{
+      let m=1/0, at=-1;
       for(let i=0;i<l.p.length;i++){const q=(l.p[i][0]-px)**2+(l.p[i][1]-py)**2;if(q<m){m=q;at=i}}
+      return [m,at];
+    });
+    // a small name is hard to hit: the closest stroke still takes a touch up to 14 screen points away
+    const best=Math.min(...near.map(q=>q[0])), wide=Math.max(REACH,14/U);
+    LINES.forEach((l,j)=>{
+      const [m,i]=near[j], at=m<REACH*REACH||(m===best&&m<wide*wide)?i:-1;
       if(at>=0){
         // join up with the last place on this stroke, so a quick or wavy move leaves no gap
         const o=l.at>=0&&Math.abs(l.at-at)<30?l.at:at;
@@ -306,7 +312,7 @@ function lineTo(e){
         if(l.n>l.p.length*.9)fillLine(l,0,l.p.length-1);
       }
       l.at=at;
-    }
+    });
   }
 }
 function penDown(e){
@@ -326,7 +332,7 @@ $('home').addEventListener('pointermove',e=>{
   for(const x of l.length?l:[e])lineTo(x);
   if(wait){
     const [c,d]=toShape(e), dx=Math.abs(c-wait[0]), dy=Math.abs(d-wait[1]);
-    if(Math.hypot(dx,dy)>=70){
+    if(Math.hypot(dx,dy)>=Math.max(70,8/U)){
       wait=null;
       if(dx>dy*1.7){idle=true;clearPad();return} // yes, the top line of the finished name: not part of the next one
     }
@@ -456,7 +462,7 @@ function renderSet(){
 const dirty=new Set();
 function schedule(){}
 function flushNow(){}
-$('sync').textContent='Saved on this device only. Works offline. Version 8';
+$('sync').textContent='Saved on this device only. Works offline. Version 9';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
