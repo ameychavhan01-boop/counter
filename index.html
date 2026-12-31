@@ -1336,25 +1336,48 @@ async function sendSheet(now){
     if(!shBusy&&H.on&&unsent().length)schedule();
   }
 }
-// ---------- time in the app: "JSR open" and "JSR close" go to the owner's own Google Form, if they save its link; nothing else is sent ----------
+// ---------- time in the app: each visit (start and seconds) goes to the owner's own Google Form, if they save its link; nothing else is sent ----------
+// A visit is kept here until the form has answered, so it also arrives after a closed app or a time without internet. The Sheet counts a visit sent twice once.
 const LST='tally.time';
-let T={url:'',on:false}, tmLast='';
+let T={url:'',on:false,run:null,list:[]}, tmBusy=false;
 try{const j=JSON.parse(localStorage.getItem(LST)||'null');if(j&&typeof j==='object')T=Object.assign(T,j)}catch(e){}
+if(!Array.isArray(T.list))T.list=[];
 const saveT=()=>{try{localStorage.setItem(LST,JSON.stringify(T))}catch(e){}};
-function sendTime(kind,again){
-  if(!T.on||!T.url||(!again&&(kind===tmLast||(kind==='close'&&!tmLast))))return;
-  tmLast=kind;
-  fetch(T.url+'JSR%20'+kind,{mode:'no-cors',keepalive:true,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
-    .catch(()=>{if(kind==='open'&&!again)setTimeout(()=>{if(tmLast==='open')sendTime('open',true)},2500)});
+const visitOf=r=>{const d=new Date(r.a);return 'JSR used '+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+' '+Math.round((r.b-r.a)/1000)};
+function endVisit(){ // short looks under 5 seconds are left out
+  const r=T.run;if(!r)return;
+  T.run=null;if(r.b-r.a>=5000){T.list.push(visitOf(r));T.list=T.list.slice(-300)}
+  saveT();
 }
-const timeNow=()=>sendTime(document.visibilityState==='visible'?'open':'close');
+async function sendVisits(){
+  if(tmBusy||!T.on||!T.url)return;
+  tmBusy=true;
+  try{while(T.on&&T.url&&T.list.length){
+    const x=T.list[0];
+    await fetch(T.url+encodeURIComponent(x),{mode:'no-cors',keepalive:true,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
+    T.list=T.list.filter(y=>y!==x);saveT();
+  }}catch(e){}
+  tmBusy=false;
+}
+function timeNow(){
+  if(!T.on||!T.url)return;
+  const now=Date.now();
+  if(document.visibilityState==='visible'){
+    if(T.run&&now-T.run.b>45000)endVisit(); // the app was stopped: that visit ended at its last sign of life
+    if(!T.run)T.run={a:now,b:now};
+    T.run.b=now;saveT();
+  }else{if(T.run&&now-T.run.b<45000)T.run.b=now;endVisit()}
+  sendVisits();
+}
+setInterval(()=>{if(document.visibilityState==='visible')timeNow()},10000);
 document.addEventListener('visibilitychange',timeNow);
 addEventListener('pageshow',timeNow);
-addEventListener('pagehide',()=>sendTime('close'));
+addEventListener('online',()=>sendVisits());
+addEventListener('pagehide',()=>{if(T.run&&T.on){if(Date.now()-T.run.b<45000)T.run.b=Date.now();endVisit();sendVisits()}});
 $('tmO').addEventListener('click',()=>{
   if(!T.url){shSay='First save the link.';sheetInfo();return}
-  if(T.on)sendTime('close');
-  T.on=!T.on;tmLast='';shSay='';saveT();sheetInfo();timeNow();
+  if(T.on){endVisit();sendVisits()}
+  T.on=!T.on;shSay='';saveT();sheetInfo();timeNow();
 });
 const ago=t=>{const d=new Date(t),h=d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});return dayKey(t)===dayKey(Date.now())?'today, '+h:d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+', '+h};
 function sheetInfo(){
@@ -1369,7 +1392,7 @@ $('shS').addEventListener('click',()=>{
   const v=$('shL').value, a=/https:\/\/script\.google\.com\/[\w\-.\/]*\/exec/.exec(v), k=/key_[0-9a-f]{64}/.exec(v);
   const g=/https:\/\/docs\.google\.com\/forms\/d\/e\/([\w\-]+)\/formResponse\?\S*?(entry\.\d+)=/.exec(v);
   if(g){ // the link of the form for the time
-    T={url:'https://docs.google.com/forms/d/e/'+g[1]+'/formResponse?submit=Submit&usp=pp_url&'+g[2]+'=',on:true};saveT();tmLast='';timeNow();
+    T={url:'https://docs.google.com/forms/d/e/'+g[1]+'/formResponse?submit=Submit&usp=pp_url&'+g[2]+'=',on:true,run:null,list:T.list};saveT();timeNow();
     $('shL').value='';$('shL').blur();shSay='Time link saved.';sheetInfo();setTimeout(()=>{shSay='';sheetInfo()},6000);return}
   if(!v.trim()&&H.url){ // an empty box and Save: forget the link
     H.url='';H.on=false;H.sent={};H.okAt=0;shErr='';saveH();shSay='';sheetInfo();return}
@@ -1397,7 +1420,7 @@ async function testSheet(){
 $('shT').addEventListener('click',testSheet);
 addEventListener('online',()=>{shWait=0;shFails=0;schedule()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){shWait=0;schedule()}});
-$('sync').textContent='Saved on this device. Works offline. Version 18';
+$('sync').textContent='Saved on this device. Works offline. Version 19';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
