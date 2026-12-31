@@ -149,6 +149,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
   <h2>Google Sheet</h2>
   <div class="row"><input id="shL" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Link and key" aria-label="Link and key of the Sheet"><button class="btn" id="shS" type="button">Save</button></div>
   <div class="tog" style="margin-top:10px"><span>Send my counts</span><button class="sw" id="shO" role="switch" aria-checked="false" aria-label="Send my counts to the Google Sheet"></button></div>
+  <div class="tog" style="margin-top:10px"><span>Send my time</span><button class="sw" id="tmO" role="switch" aria-checked="false" aria-label="Send when the app is opened and closed"></button></div>
   <div class="row" style="margin-top:10px"><button class="btn" id="shT" type="button">Test</button><span class="note" id="shM" style="margin:0;flex:1" aria-live="polite"></span></div>
   <p class="note">Sends only dates, times and numbers, never your handwriting. The link stays on this device.</p>
 
@@ -1335,16 +1336,41 @@ async function sendSheet(now){
     if(!shBusy&&H.on&&unsent().length)schedule();
   }
 }
+// ---------- time in the app: "JSR open" and "JSR close" go to the owner's own Google Form, if they save its link; nothing else is sent ----------
+const LST='tally.time';
+let T={url:'',on:false}, tmLast='';
+try{const j=JSON.parse(localStorage.getItem(LST)||'null');if(j&&typeof j==='object')T=Object.assign(T,j)}catch(e){}
+const saveT=()=>{try{localStorage.setItem(LST,JSON.stringify(T))}catch(e){}};
+function sendTime(kind,again){
+  if(!T.on||!T.url||(!again&&(kind===tmLast||(kind==='close'&&!tmLast))))return;
+  tmLast=kind;
+  fetch(T.url+'JSR%20'+kind,{mode:'no-cors',keepalive:true,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
+    .catch(()=>{if(kind==='open'&&!again)setTimeout(()=>{if(tmLast==='open')sendTime('open',true)},2500)});
+}
+const timeNow=()=>sendTime(document.visibilityState==='visible'?'open':'close');
+document.addEventListener('visibilitychange',timeNow);
+addEventListener('pageshow',timeNow);
+addEventListener('pagehide',()=>sendTime('close'));
+$('tmO').addEventListener('click',()=>{
+  if(!T.url){shSay='First save the link.';sheetInfo();return}
+  if(T.on)sendTime('close');
+  T.on=!T.on;tmLast='';shSay='';saveT();sheetInfo();timeNow();
+});
 const ago=t=>{const d=new Date(t),h=d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});return dayKey(t)===dayKey(Date.now())?'today, '+h:d.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+', '+h};
 function sheetInfo(){
   if(!setOpen)return;
   $('shO').setAttribute('aria-checked',String(!!H.on));
+  $('tmO').setAttribute('aria-checked',String(!!T.on));
   $('shL').placeholder=H.url?'Link saved':'Link and key';
   const last=H.okAt?'Last updated '+ago(H.okAt)+'.':'';
   $('shM').textContent=shSay||(!H.url?'Not connected':!H.on?'Off. '+last:shErr?shErr+' '+last:shBusy?'Sending…':last);
 }
 $('shS').addEventListener('click',()=>{
   const v=$('shL').value, a=/https:\/\/script\.google\.com\/[\w\-.\/]*\/exec/.exec(v), k=/key_[0-9a-f]{64}/.exec(v);
+  const g=/https:\/\/docs\.google\.com\/forms\/d\/e\/([\w\-]+)\/formResponse\?\S*?(entry\.\d+)=/.exec(v);
+  if(g){ // the link of the form for the time
+    T={url:'https://docs.google.com/forms/d/e/'+g[1]+'/formResponse?submit=Submit&usp=pp_url&'+g[2]+'=',on:true};saveT();tmLast='';timeNow();
+    $('shL').value='';$('shL').blur();shSay='Time link saved.';sheetInfo();setTimeout(()=>{shSay='';sheetInfo()},6000);return}
   if(!v.trim()&&H.url){ // an empty box and Save: forget the link
     H.url='';H.on=false;H.sent={};H.okAt=0;shErr='';saveH();shSay='';sheetInfo();return}
   if(!a||!k){shSay=!a?'The link is missing. It ends with /exec.':'The key is missing. It starts with key_.';sheetInfo();return}
@@ -1371,7 +1397,7 @@ async function testSheet(){
 $('shT').addEventListener('click',testSheet);
 addEventListener('online',()=>{shWait=0;shFails=0;schedule()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){shWait=0;schedule()}});
-$('sync').textContent='Saved on this device. Works offline. Version 17';
+$('sync').textContent='Saved on this device. Works offline. Version 18';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
