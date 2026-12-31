@@ -121,7 +121,7 @@ h2{font-size:14px;font-weight:600;color:#8a8a8a;margin:26px 0 10px}
   <div class="row" style="margin-top:10px"><button class="btn" id="pdfB" type="button">Save as PDF</button><span class="note" id="pdfT" style="margin:0" aria-live="polite">All pages, with the date on each</span></div>
   <p class="note">The screen is split in two. On the black side, write राम at any size: it adds 1, stays for one second so you can finish the top line, and then goes into the next space of the notebook. On the notebook side, write and erase by hand like on paper; that does not change the count. The notebook stays on this device only.</p>
 
-  <div class="size"><span>Names in one line</span><input id="perR" type="range" min="2" max="12" step="1" value="4" aria-label="Names in one line" style="flex:1;height:44px;accent-color:#fff"><span id="perP" style="min-width:2em;text-align:right">4</span></div>
+  <p class="note">Every page holds 108 names, one full mala.</p>
 
   <h2>Counts added by one tap</h2>
   <div class="seg" id="steps"></div>
@@ -845,18 +845,19 @@ function keepName(N){ // new name, or the same one again after its last stroke a
     if(bookOpen)await loadPage(Math.floor(N.i/grid().n)); // go where the name goes
   });
 }
-const perLine=()=>Math.min(12,Math.max(2,Math.round(Number(S.cfg.per)||4)));
 // the open notebook takes one half of the screen, the black writing area the other
 function page(){const W=innerWidth,H=innerHeight;return W>=H?{w:Math.round(W/2),h:H,side:true}:{w:W,h:Math.round(H/2),side:false}}
 function onPage(x,y){ // a name that is being written may run a little over the edge
   const z=page(), more=strokes.length||held?26:0;
   return x<z.w-(z.side?more:0)&&y<z.h-(z.side?0:more);
 }
+const MALA=108; // names on every page, on any screen
 function grid(){
-  const {w:W,h:H}=page(),top=78,bot=78,side=Math.max(12,W*.03);
-  const per=Math.max(perLine(),Math.round(perLine()*Math.min(1.8,W/H))), cw=(W-2*side)/per;
-  const rows=Math.max(1,Math.floor((H-top-bot)/(cw*.64))), rh=(H-top-bot)/rows;
-  return {W,H,top,side,per,cw,rows,rh,n:per*rows};
+  const {w:W,h:H}=page(),top=70,bot=66,side=Math.max(10,W*.02);
+  let per=9,best=0; // the rows and columns that let the names be largest. A name is about twice as wide as high
+  for(const p of [6,9,12,18]){const v=Math.min((W-2*side)/p*.86/2,(H-top-bot)/(MALA/p)*.58);if(v>best){best=v;per=p}}
+  const rows=MALA/per;
+  return {W,H,top,side,per,cw:(W-2*side)/per,rows,rh:(H-top-bot)/rows,n:MALA};
 }
 const unpack=s=>{const o=[];for(let k=0;k<s.length;){const n=s[k++],p=[];for(let j=0;j<n;j++,k+=2)p.push([s[k],s[k+1]]);o.push(p)}return o};
 // A tilted name is set straight for the page: the letters are lifted or lowered along the line until they stand level,
@@ -898,15 +899,17 @@ function placed(m,i,g){ // the strokes of a name in its space on the page
   return L.ps.map(p=>p.map(([x,y])=>[ox+x*z,oy+y*z]));
 }
 const penWidth=g=>Math.max(1.4,g.rh*.034);
-function drawPage(x,g,list){
+function drawPage(x,g,list,more){
+  if(!more){
   x.lineWidth=1;x.strokeStyle='rgba(255,255,255,.2)';x.beginPath();
   for(let r=0;r<=g.rows;r++){const y=Math.round(g.top+r*g.rh)+.5;x.moveTo(0,y);x.lineTo(g.W,y)}
   if(page().side){x.moveTo(g.W+.5,0);x.lineTo(g.W+.5,g.H)}else{x.moveTo(0,g.H+.5);x.lineTo(g.W,g.H+.5)}
   x.stroke();
+  }
   x.lineCap=x.lineJoin='round';x.lineWidth=penWidth(g);x.strokeStyle=BHAGWA;x.beginPath();
   const put=p=>p.forEach(([a,b],j)=>{j?x.lineTo(a,b):x.moveTo(a,b);if(p.length===1)x.lineTo(a,b+.01)});
   list.forEach((m,i)=>{if(i<g.n)placed(m,i,g).forEach(put)});
-  for(const [k,v] of inks)if(k>=tailAt&&k<tailAt+g.n)v.forEach(q=>put(fromInk(q,k-tailAt,g)));
+  if(!more)for(const [k,v] of inks)if(k>=tailAt&&k<tailAt+g.n)v.forEach(q=>put(fromInk(q,k-tailAt,g)));
   x.stroke();
 }
 // ---------- writing and erasing by hand on the page. Nothing automatic, nothing counted ----------
@@ -936,7 +939,7 @@ $('home').addEventListener('pointermove',e=>{
   if(note.tool==='pen')noteTrail(from);else wipe(note.p.slice(from-1));
 });
 for(const t of ['pointerup','pointercancel','lostpointercapture'])$('home').addEventListener(t,e=>{if(note&&e.pointerId===note.id)noteUp()});
-const RUB=11;
+const RUB=8;
 function wipe(path){ // rub out whatever lies under the eraser
   const g=note.g, box=boxOf([path]);
   const hit=(x,y)=>{
@@ -975,7 +978,7 @@ function wipe(path){ // rub out whatever lies under the eraser
     }
   }
   if(!wipeQ)wipeQ=requestAnimationFrame(()=>{ // show it, with a ring where the eraser is
-    wipeQ=0;if(any)drawTail();drawSheet();
+    wipeQ=0;if(any){rubV++;drawTail()}drawSheet();
     if(note&&note.tool==='er'){const [x,y]=note.p[note.p.length-1];fc.save();fc.lineWidth=1;fc.strokeStyle='#777';fc.beginPath();fc.arc(x,y,RUB,0,7);fc.stroke();fc.restore()}
   });
 }
@@ -985,7 +988,7 @@ function noteUp(){
     const b=boxOf([N.p]), i=spaceAt(b.x+b.w/2,b.y+b.h/2,g), k=tailAt+i;
     before(k);inks.set(k,(inks.get(k)||[]).concat([toInk(N.p,i,g)]));
   }
-  note=null;inkV++;
+  note=null;inkV++;rubV++;
   if(N.old.size){undos.push(N.old);if(undos.length>60)undos.shift();keepInk([...N.old.keys()])}
   tools();drawTail();drawSheet();
   if(again){again=false;showPage(bookPage)}
@@ -1012,16 +1015,20 @@ $('tEr').addEventListener('click',()=>{tool='er';tools()});
 $('tUn').addEventListener('click',undo);
 // the page behind the writing, ready-made as one picture so writing stays smooth
 const back=document.createElement('canvas');let backOn=false;
+let painted=null, rubV=0; // what is on the page now, and how often it was changed by hand
 function drawTail(){
   backOn=!!(bookOpen&&sheet.width);
-  if(!backOn){back.width=back.height=0;return}
+  if(!backOn){back.width=back.height=0;painted=null;return}
   const x=back.getContext('2d'),d=sheet.width/innerWidth;
   if(back.width!==sheet.width||back.height!==sheet.height){back.width=sheet.width;back.height=sheet.height}
-  x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,innerWidth,innerHeight);
-  drawPage(x,grid(),tail.map((m,i)=>away(tailAt+i)?null:m));
+  x.setTransform(d,0,0,d,0,0);
+  const g=grid(), list=tail.map((m,i)=>away(tailAt+i)?null:m), key=[back.width,back.height,g.W,g.H,g.per,tailAt].join();
+  if(painted&&painted.key===key&&painted.inks===inks&&painted.v===rubV&&painted.list.every((m,i)=>!m||m===list[i]))drawPage(x,g,list.map((m,i)=>painted.list[i]?null:m),true);
+  else{x.clearRect(0,0,innerWidth,innerHeight);drawPage(x,g,list)}
+  painted={key,list,inks,v:rubV};
 }
 // one page of the open notebook. It is also the page to write on
-let bookPage=0, lastPage=0;
+let bookPage=0, lastPage=0, tailWas=0;
 async function loadPage(p){
   if(!bookOpen)return;
   const g=grid();
@@ -1030,7 +1037,8 @@ async function loadPage(p){
   const R=IDBKeyRange.bound(tailAt,tailAt+g.n-1), [T,K,V]=await Promise.all([asked(st.getAll(R)),asked(ik.getAllKeys(R)),asked(ik.getAll(R))]);
   if(!bookOpen||note)return void(bookOpen&&(again=true)); // a hand is writing on the page: refresh after it
   if(v0!==inkV)return void showPage(p); // something was written meanwhile: read again
-  tail=T;inks=new Map(K.map((k,i)=>[k,V[i]]));
+  const had=new Map(tail.map((m,i)=>[tailWas+i,m]));
+  tail=T.map((m,i)=>{const o=had.get(tailAt+i);return o&&o.s.length===m.s.length&&o.w===m.w&&o.d===m.d&&o.s.every((v,j)=>v===m.s[j])?o:m});tailWas=tailAt;{const same=inks.size===K.length&&K.every((k,i)=>{const o=inks.get(k);return o&&o.length===V[i].length&&o.every((q,j)=>q.length===V[i][j].length&&q.every((v,n)=>v===V[i][j][n]))});if(!same)inks=new Map(K.map((k,i)=>[k,V[i]]))}
   drawTail();drawSheet();
   const L=tail;showTop();
   $('bNo').textContent='Page '+fmt(bookPage+1)+' of '+fmt(lastPage+1)+' · '+fmt(bookN)+(bookN===1?' name':' names');
@@ -1097,7 +1105,6 @@ $('fr').addEventListener('click',()=>{
   pen=null;clearPad();changed();layoutPad();layoutSheet();
 });
 
-$('perR').addEventListener('input',e=>{S.cfg={...S.cfg,per:Number(e.target.value),t:Date.now()};changed()});
 $('nameR').addEventListener('input',e=>{
   S.cfg={...S.cfg,name:Number(e.target.value),t:Date.now()};changed();layoutPad();
 });
@@ -1234,7 +1241,6 @@ function renderSet(){
   $('wake').setAttribute('aria-checked',String(!!S.cfg.wake));
   $('wr').setAttribute('aria-checked',String(!!S.cfg.write));
   $('fr').setAttribute('aria-checked',String(!!S.cfg.free));
-  $('perR').value=perLine();$('perP').textContent=perLine();
   $('bookT').textContent=bookBad?'This browser does not allow the notebook to be saved.':bookNote||fmt(bookN)+(bookN===1?' name':' names')+' saved';
   $('nameR').value=nameSize();$('nameP').textContent=nameSize()+'%';
   const pv=$('prev'), t=fmt(life());
@@ -1365,7 +1371,7 @@ async function testSheet(){
 $('shT').addEventListener('click',testSheet);
 addEventListener('online',()=>{shWait=0;shFails=0;schedule()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){shWait=0;schedule()}});
-$('sync').textContent='Saved on this device. Works offline. Version 16';
+$('sync').textContent='Saved on this device. Works offline. Version 17';
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 
